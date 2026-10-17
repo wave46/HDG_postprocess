@@ -209,14 +209,16 @@ class SoledgeHDG2DInterpolator():
 
         x_vertices = element_vertices[:, 0]
         y_vertices = element_vertices[:, 1]
+        # J has reference-coordinate rows and physical-coordinate columns:
+        # [[dx/dxi, dy/dxi], [dx/deta, dy/deta]]. Thus grad_xy = J^-1 grad_xieta.
         j00 = Nx @ x_vertices
-        j10 = Ny @ x_vertices
         j01 = Nx @ y_vertices
+        j10 = Ny @ x_vertices
         j11 = Ny @ y_vertices
         det_j = j00 * j11 - j01 * j10
         inv_j00 = j11 / det_j
-        inv_j01 = -j10 / det_j
-        inv_j10 = -j01 / det_j
+        inv_j01 = -j01 / det_j
+        inv_j10 = -j10 / det_j
         inv_j11 = j00 / det_j
         shape_functions_dx = inv_j00 * Nx + inv_j01 * Ny
         shape_functions_dy = inv_j10 * Nx + inv_j11 * Ny

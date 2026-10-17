@@ -263,6 +263,8 @@ def _gauss_grad_psi(solution):
     x = vertices[connectivity, 0]
     y = vertices[connectivity, 1]
 
+    # J has reference-coordinate rows and physical-coordinate columns:
+    # [[dx/dxi, dy/dxi], [dx/deta, dy/deta]]. Thus grad_xy = J^-1 grad_xieta.
     j11 = np.einsum("ij,kj->ki", nxi, x)
     j12 = np.einsum("ij,kj->ki", nxi, y)
     j21 = np.einsum("ij,kj->ki", neta, x)
@@ -270,8 +272,8 @@ def _gauss_grad_psi(solution):
     det_j = j11 * j22 - j21 * j12
 
     inv_j11 = j22 / det_j
-    inv_j12 = -j21 / det_j
-    inv_j21 = -j12 / det_j
+    inv_j12 = -j12 / det_j
+    inv_j21 = -j21 / det_j
     inv_j22 = j11 / det_j
 
     dpsi_dxi = np.einsum("ij,kj->ki", nxi, psi)
