@@ -91,6 +91,16 @@ class SolutionFields:
             raise ValueError("Physical boundary fields are not initialized yet; use conservative boundary data for now.")
         raise ValueError(f"Unsupported physical view: {view}")
 
+    def heat_flux(self, view="full", *, species="e", component="total", skeleton=False, classical=False):
+        """Physical q_parallel [W/m²], following saved transport switches/caps.
+
+        component: total/conductive/convective; classical=True bypasses regional
+        corrections and saturation. Skeleton is available at boundary Gauss points.
+        """
+        from hdg_postprocess.core.solution.heat_flux import heat_flux_view
+        return heat_flux_view(self._solution, view, species=species, component=component,
+                              skeleton=skeleton, classical=classical)
+
     def initialize_physical(self, view="both"):
         physical_ops.init_phys_variables(self._solution, which=view)
 
@@ -128,6 +138,11 @@ class SolutionAssembly:
 class SolutionEquilibrium:
     def __init__(self, solution):
         self._solution = solution
+
+    def core_heat_geometry(self):
+        """Cached reconstructed circuit table, including its source description."""
+        from hdg_postprocess.core.solution.heat_flux import core_geometry
+        return core_geometry(self._solution)
 
     def magnetic_field(self, view="simple"):
         target_view = self._prepare_view(view)

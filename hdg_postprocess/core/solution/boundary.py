@@ -4,6 +4,7 @@ from hdg_postprocess.routines.neutrals import *
 from hdg_postprocess.routines.plasma import *
 from hdg_postprocess.routines.tools import double_softplus, softplus
 from hdg_postprocess.core.solution import preparation as prep_ops
+from hdg_postprocess.core.solution.heat_flux import parallel_heat_flux
 
 
 _GEOMETRY_CORE_VARIABLES = ("r", "z", "psi", "dl", "ds")
@@ -627,18 +628,6 @@ def _pump_area(solution, boundary_context):
     return float(np.sum(solution.mesh.boundary_state.segment_surface_gauss[:, :, 0][mask]))
 
 
-def _parallel_conductivity(solution, key):
-    return solution.parameters["physics"][key] / (
-        solution.parameters["adimensionalization"]["time_scale"] ** 3
-        * solution.parameters["adimensionalization"]["temperature_scale"] ** (7 / 2)
-        / (
-            solution.parameters["adimensionalization"]["density_scale"]
-            * solution.parameters["adimensionalization"]["length_scale"] ** 4
-        )
-        / solution.parameters["adimensionalization"]["mass_scale"]
-    )
-
-
 def _boundary_diffusion(solution, key):
     physics = solution.parameters["physics"]
     if f"ME_{key}" in physics:
@@ -667,38 +656,20 @@ def _calculate_gamma_perp_dep(solution, boundary_solution):
     )
 
 
+def _boundary_parallel_heat_flux(solution, state, species):
+    view = solution.views.boundary_gauss
+    return parallel_heat_flux(solution, state, view.gradient.conservative,
+                              view.equilibrium.magnetic_field, species,
+                              coordinates=solution.mesh.boundary_state.vertices_gauss,
+                              psi=view.equilibrium.poloidal_flux)
+
+
 def _calculate_q_i_par_cond(solution, boundary_solution):
-    boundary_gauss = solution.views.boundary_gauss
-    return calculate_parallel_ion_heat_flux_par_cond_cons(
-        boundary_solution,
-        boundary_gauss.gradient.conservative,
-        boundary_gauss.equilibrium.magnetic_field[:, :, 0],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 1],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 2],
-        _parallel_conductivity(solution, "diff_pari"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    return _boundary_parallel_heat_flux(solution, boundary_solution, 'i')[0]
 
 
 def _calculate_q_e_par_cond(solution, boundary_solution):
-    boundary_gauss = solution.views.boundary_gauss
-    return calculate_parallel_electron_heat_flux_par_cond_cons(
-        boundary_solution,
-        boundary_gauss.gradient.conservative,
-        boundary_gauss.equilibrium.magnetic_field[:, :, 0],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 1],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 2],
-        _parallel_conductivity(solution, "diff_pare"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    return _boundary_parallel_heat_flux(solution, boundary_solution, 'e')[0]
 
 
 def _calculate_q_i_par_conv(solution, boundary_solution):
@@ -727,44 +698,13 @@ def _calculate_q_e_par_conv(solution, boundary_solution):
 
 
 def _calculate_q_i_par(solution, boundary_solution):
-    boundary_gauss = solution.views.boundary_gauss
-    return calculate_parallel_ion_heat_flux_par_cons(
-        boundary_solution,
-        boundary_gauss.gradient.conservative,
-        boundary_gauss.equilibrium.magnetic_field[:, :, 0],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 1],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 2],
-        solution.parameters["adimensionalization"]["density_scale"],
-        _parallel_conductivity(solution, "diff_pari"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["charge_scale"],
-        solution.parameters["adimensionalization"]["mass_scale"],
-        solution.parameters["adimensionalization"]["speed_scale"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    cond, conv = _boundary_parallel_heat_flux(solution, boundary_solution, 'i')
+    return cond+conv
 
 
 def _calculate_q_e_par(solution, boundary_solution):
-    boundary_gauss = solution.views.boundary_gauss
-    return calculate_parallel_electron_heat_flux_par_cons(
-        boundary_solution,
-        boundary_gauss.gradient.conservative,
-        boundary_gauss.equilibrium.magnetic_field[:, :, 0],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 1],
-        boundary_gauss.equilibrium.magnetic_field[:, :, 2],
-        solution.parameters["adimensionalization"]["density_scale"],
-        _parallel_conductivity(solution, "diff_pare"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["charge_scale"],
-        solution.parameters["adimensionalization"]["speed_scale"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    cond, conv = _boundary_parallel_heat_flux(solution, boundary_solution, 'e')
+    return cond+conv
 
 
 def _calculate_q_i_perp_dep(solution, boundary_solution):

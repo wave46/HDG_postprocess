@@ -1,9 +1,5 @@
 import numpy as np
 
-from hdg_postprocess.routines.plasma import (
-    calculate_parallel_electron_heat_flux_par_cons,
-    calculate_parallel_ion_heat_flux_par_cons,
-)
 
 
 _PHYSICAL_FIELDS = {
@@ -475,59 +471,8 @@ def _gauss_derived_field(solution, field):
 
 
 def _gauss_parallel_heat_fluxes(solution):
-    if not solution.metadata.flags.combined_gauss:
-        solution.assembly.gauss()
-
-    adim = solution.parameters["adimensionalization"]
-    physics = solution.parameters["physics"]
-    solution_gauss = solution.views.gauss.solution.conservative
-    gradient_gauss = solution.views.gauss.gradient.conservative
-    magnetic_field = solution.views.gauss.equilibrium.magnetic_field
-
-    q_i_par = calculate_parallel_ion_heat_flux_par_cons(
-        solution_gauss,
-        gradient_gauss,
-        magnetic_field[:, :, 0],
-        magnetic_field[:, :, 1],
-        magnetic_field[:, :, 2],
-        adim["density_scale"],
-        _parallel_conductivity(solution, "diff_pari"),
-        adim["temperature_scale"],
-        physics["Mref"],
-        adim["charge_scale"],
-        adim["mass_scale"],
-        adim["speed_scale"],
-        adim["length_scale"],
-        50,
-        solution._cons_idx,
-    )
-    q_e_par = calculate_parallel_electron_heat_flux_par_cons(
-        solution_gauss,
-        gradient_gauss,
-        magnetic_field[:, :, 0],
-        magnetic_field[:, :, 1],
-        magnetic_field[:, :, 2],
-        adim["density_scale"],
-        _parallel_conductivity(solution, "diff_pare"),
-        adim["temperature_scale"],
-        physics["Mref"],
-        adim["charge_scale"],
-        adim["speed_scale"],
-        adim["length_scale"],
-        50,
-        solution._cons_idx,
-    )
-    return q_i_par, q_e_par
-
-
-def _parallel_conductivity(solution, key):
-    adim = solution.parameters["adimensionalization"]
-    return solution.parameters["physics"][key] / (
-        adim["time_scale"] ** 3
-        * adim["temperature_scale"] ** (7 / 2)
-        / (adim["density_scale"] * adim["length_scale"] ** 4)
-        / adim["mass_scale"]
-    )
+    return (solution.fields.heat_flux('gauss', species='i'),
+            solution.fields.heat_flux('gauss', species='e'))
 
 
 def _outer_midplane_rho_map(solution, *, n_points, z_midplane):

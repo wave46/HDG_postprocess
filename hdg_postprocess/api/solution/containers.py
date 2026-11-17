@@ -112,6 +112,7 @@ class PhysicalConstantState:
 
 @dataclass
 class SolutionCacheState:
+    core_heat_geometry: object = None
     boundary_gauss_boundaries: object = None
     boundary_gauss_ordering: object = None
     boundary_gauss_connectivity: object = None

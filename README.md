@@ -179,3 +179,6 @@ The main remaining refactor targets are:
 
 - broader user documentation and tutor-style examples
 - final polish of internal helper layers where needed
+
+Parallel heat transport reads saved solver settings for boundary, pointwise and
+Gauss diagnostics. See [the heat-flux API and model conventions](docs/tutorials/parallel_heat_flux.md).

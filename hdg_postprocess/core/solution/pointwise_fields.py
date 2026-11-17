@@ -5,6 +5,7 @@ from hdg_postprocess.routines.neutrals import *  # noqa: F403
 from hdg_postprocess.routines.plasma import *  # noqa: F403
 from hdg_postprocess.core.solution import batched_sampling as batched_sampling_ops
 from hdg_postprocess.core.solution import preparation as prep_ops
+from hdg_postprocess.core.solution.heat_flux import parallel_heat_flux
 
 
 def _atomic_settings(solution):
@@ -67,18 +68,6 @@ def _dynamic_pressure_mass_scale(solution):
         solution.parameters["adimensionalization"]["speed_scale"] ** 2
         * solution.parameters["adimensionalization"]["mass_scale"]
         * solution.parameters["adimensionalization"]["density_scale"]
-    )
-
-
-def _parallel_conductivity(solution, key):
-    return solution.parameters["physics"][key] / (
-        solution.parameters["adimensionalization"]["time_scale"] ** 3
-        * solution.parameters["adimensionalization"]["temperature_scale"] ** (7 / 2)
-        / (
-            solution.parameters["adimensionalization"]["density_scale"]
-            * solution.parameters["adimensionalization"]["length_scale"] ** 4
-        )
-        / solution.parameters["adimensionalization"]["mass_scale"]
     )
 
 
@@ -407,6 +396,15 @@ def particle_flux_par(solution, r, z):
     )
 
 
+def _point_parallel_heat_flux(solution, r, z, species):
+    state, gradient = _sample_state_and_gradient(solution, r, z)
+    if state[0, 0] == 0:
+        return 0, 0
+    field = np.asarray(_sample_field_components(solution, r, z)).reshape(1, 3)
+    return parallel_heat_flux(solution, state, gradient, field, species,
+                              coordinates=np.array([[r, z]]), psi=np.array([psi(solution, r, z)]))
+
+
 def ion_heat_flux_par_conv(solution, r, z):
     state = _sample_state(solution, r, z)
     if state[0, 0] == 0:
@@ -424,47 +422,12 @@ def ion_heat_flux_par_conv(solution, r, z):
 
 
 def ion_heat_flux_par_cond(solution, r, z):
-    state, gradient = _sample_state_and_gradient(solution, r, z)
-    if state[0, 0] == 0:
-        return 0
-    br, bz, bt = _sample_field_components(solution, r, z)
-    return calculate_parallel_ion_heat_flux_par_cond_cons(
-        state,
-        gradient,
-        br,
-        bz,
-        bt,
-        _parallel_conductivity(solution, "diff_pari"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    return _point_parallel_heat_flux(solution, r, z, 'i')[0]
 
 
 def ion_heat_flux_par(solution, r, z):
-    state, gradient = _sample_state_and_gradient(solution, r, z)
-    if state[0, 0] == 0:
-        return 0
-    br, bz, bt = _sample_field_components(solution, r, z)
-    return calculate_parallel_ion_heat_flux_par_cons(
-        state,
-        gradient,
-        br,
-        bz,
-        bt,
-        solution.parameters["adimensionalization"]["density_scale"],
-        _parallel_conductivity(solution, "diff_pari"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["charge_scale"],
-        solution.parameters["adimensionalization"]["mass_scale"],
-        solution.parameters["adimensionalization"]["speed_scale"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    cond, conv = _point_parallel_heat_flux(solution, r, z, 'i')
+    return cond+conv
 
 
 def electron_heat_flux_par_conv(solution, r, z):
@@ -483,46 +446,12 @@ def electron_heat_flux_par_conv(solution, r, z):
 
 
 def electron_heat_flux_par_cond(solution, r, z):
-    state, gradient = _sample_state_and_gradient(solution, r, z)
-    if state[0, 0] == 0:
-        return 0
-    br, bz, bt = _sample_field_components(solution, r, z)
-    return calculate_parallel_electron_heat_flux_par_cond_cons(
-        state,
-        gradient,
-        br,
-        bz,
-        bt,
-        _parallel_conductivity(solution, "diff_pare"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    return _point_parallel_heat_flux(solution, r, z, 'e')[0]
 
 
 def electron_heat_flux_par(solution, r, z):
-    state, gradient = _sample_state_and_gradient(solution, r, z)
-    if state[0, 0] == 0:
-        return 0
-    br, bz, bt = _sample_field_components(solution, r, z)
-    return calculate_parallel_electron_heat_flux_par_cons(
-        state,
-        gradient,
-        br,
-        bz,
-        bt,
-        solution.parameters["adimensionalization"]["density_scale"],
-        _parallel_conductivity(solution, "diff_pare"),
-        solution.parameters["adimensionalization"]["temperature_scale"],
-        solution.parameters["physics"]["Mref"],
-        solution.parameters["adimensionalization"]["charge_scale"],
-        solution.parameters["adimensionalization"]["speed_scale"],
-        solution.parameters["adimensionalization"]["length_scale"],
-        50,
-        solution._cons_idx,
-    )
+    cond, conv = _point_parallel_heat_flux(solution, r, z, 'e')
+    return cond+conv
 
 
 def psi(solution, r, z):
