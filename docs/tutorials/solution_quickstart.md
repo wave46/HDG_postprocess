@@ -76,6 +76,40 @@ profile = solution.sample.line(r_line, z_line, ["n", "te", "ti"])
 
 `solution.fields.*` returns assembled plasma arrays, `solution.equilibrium.*` exposes cached equilibrium views and derived equilibrium helpers, `analysis.power_balance()` evaluates the integrated source and sink terms, and `sample.line(...)` interpolates the requested variables along an arbitrary curve without exposing the low-level interpolator machinery.
 
+## Transport coefficients
+
+```python
+# Effective perpendicular diffusion and radial pinch, in physical units.
+main = solution.transport_1d.coefficient_profiles()
+pfr = solution.transport_1d.coefficient_profiles(rho=[0.94, 0.95, 0.99], region="private_flux")
+fields = solution.transport_1d.coefficient_profiles(view="simple")
+raw = solution.transport_1d.coefficient_profiles(effective=False, dimensional=False)
+```
+
+For 1D output, omission of `rho` uses the saved `rho_grid`. `region="main"`
+(default) follows the core through rho=1 and main SOL above it; explicit branches
+are `core`, `main_sol`, and `private_flux`. Choose rho values on the intended
+branch. Custom rho values resolve narrow bands independently of the saved grid.
+The same arguments are available on `effective_profiles()` and `profile(name)`.
+
+Effective coefficients follow solver order: parameter-file and imported
+background, modeled interpolation/floors/blending under its topology policy,
+then the prescribed band and far-SOL/PFR minimum. Saved `band_rho`, `far_sol_rho`
+and `far_sol_pfr_rho` resolve OMP inputs without recomputing the equilibrium map.
+The scalar pinch includes its window, region policy and whether any equations
+receive it; `params.pinch_equations` identifies those equations. Diffusion is the
+perpendicular coefficient; isotropic additions and numerical stabilization are
+separate. Unit conversion is applied last.
+
+Mesh views (`simple`, `full`, `gauss`) choose regions from local geometry;
+explicit `rho`/`region` arguments are for 1D output only. Nodal views prefer the
+solver's saved rho and region labels. Gauss views reconstruct rho from the
+interpolated normalized flux and classify coordinates against the saved LCFS
+contour; integer region labels are never interpolated. This is a reconstruction,
+not the solver's direct equilibrium evaluation at Gauss points. Older files
+without topology retain unshaped legacy-policy behavior; restricted policies or
+shapes require saved labels or the LCFS contour.
+
 ## Pointwise access
 
 Pointwise access is grouped semantically:

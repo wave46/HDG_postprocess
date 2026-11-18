@@ -13,6 +13,8 @@ class EquilibriumViewState:
     magnetic_field_unit: object = None
     jtor: object = None
     poloidal_flux: object = None
+    rho_pol_norm: object = None
+    topology_region: object = None
     a: object = None
     qcyl: object = None
 

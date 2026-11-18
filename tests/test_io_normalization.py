@@ -88,6 +88,9 @@ def test_load_solution_data_extracts_optional_transport_1d_group(tmp_path):
 
         mag = h5.create_group("magnetic")
         mag.create_dataset("magnetic_field", data=np.zeros((2, 1)))
+        mag.create_dataset("rho_pol_norm", data=[.94, 1.2])
+        mag.create_dataset("topology_region", data=[3, 2])
+        mag.create_dataset("region_id_private_flux", data=[3])
 
         mesh = h5.create_group("mesh")
         mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
@@ -113,6 +116,11 @@ def test_load_solution_data_extracts_optional_transport_1d_group(tmp_path):
     assert solution_data.raw_transport_1d[0]["profiles"]["Q_rad_fs"].shape == (5, 2)
     assert solution_data.raw_transport_1d[0]["coefficients"]["chi_i_fs"].shape == (5,)
     assert solution_data.raw_transport_1d[0]["params"]["rho_edge"].shape == (1,)
+
+    equilibrium = solution_data.raw_equilibriums[0]
+    np.testing.assert_allclose(equilibrium["rho_pol_norm"], [.94, 1.2])
+    np.testing.assert_array_equal(equilibrium["topology_region"], [3, 2])
+    np.testing.assert_array_equal(equilibrium["topology_ids"]["private_flux"], [3])
 
 
 def test_load_solution_data_extracts_optional_neutral_limiter_diagnostics(tmp_path):

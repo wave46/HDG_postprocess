@@ -27,6 +27,10 @@ def recombine_full_solution(solution):
             (solution.mesh.global_state.n_elements, solution.mesh.mesh_parameters["nodes_per_element"])
         )
 
+    topology_fields = [name for name in ("rho_pol_norm", "topology_region") if name in solution.raw.equilibriums[0]]
+    for name in topology_fields:
+        setattr(glob_view.equilibrium, name, np.zeros(glob_view.solution.conservative.shape[:2]))
+
     for i in range(solution.n_partitions):
         raw_solution = solution.raw.solutions[i].reshape(
             solution.raw.solutions[i].shape[0] // solution.mesh.mesh_parameters["nodes_per_element"],
@@ -65,6 +69,13 @@ def recombine_full_solution(solution):
             if solution.parameters["switches"]["ohmicsrc"][0] == 1:
                 glob_view.equilibrium.jtor = raw_jtor
 
+        for name in topology_fields:
+            values = np.asarray(solution.raw.equilibriums[i][name]).reshape(-1)[solution.mesh.raw.connectivity[i]]
+            if solution.n_partitions > 1:
+                getattr(glob_view.equilibrium, name)[solution.mesh.raw.rest_mesh_data[i]["loc2glob_el"][mask]] = values[mask]
+            else:
+                setattr(glob_view.equilibrium, name, values)
+
     _assign_external_heating_sources(solution, glob_view)
 
     glob_view.equilibrium.magnetic_field_unit = glob_view.equilibrium.magnetic_field / np.sqrt(
@@ -88,6 +99,10 @@ def recombine_simple_full_solution(solution):
         simple_view.equilibrium.jtor = prep_ops.project_full_to_simple(solution, glob_view.equilibrium.jtor)
     if "poloidal_flux" in solution.raw.equilibriums[0].keys():
         simple_view.equilibrium.poloidal_flux = prep_ops.project_full_to_simple(solution, glob_view.equilibrium.poloidal_flux)
+    for name in ("rho_pol_norm", "topology_region"):
+        values = getattr(glob_view.equilibrium, name)
+        if values is not None:
+            setattr(simple_view.equilibrium, name, prep_ops.project_full_to_simple(solution, values))
     solution.metadata.flags.combined_simple_solution = True
 
     _assign_external_heating_sources(solution, simple_view)

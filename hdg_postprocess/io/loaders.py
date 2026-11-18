@@ -57,6 +57,14 @@ def _extract_solution_partition(solution_file, parameters):
     if "magnetic_psi" in magnetic_group:
         equilibrium["poloidal_flux"] = magnetic_group["magnetic_psi"].T
 
+    for key in ("rho_pol_norm", "topology_region"):
+        if key in magnetic_group:
+            equilibrium[key] = magnetic_group[key].T
+    equilibrium["topology_ids"] = {
+        name: magnetic_group["region_id_" + name]
+        for name in ("core", "main_sol", "private_flux") if "region_id_" + name in magnetic_group
+    }
+
     # Geometry saved by the solver; shared across partitions, no nodal reassembly.
     equilibrium["heat_geometry"] = {
         key: magnetic_group[key].T for key in ("lcfs_contour", "axis", "lcfs_source_id") if key in magnetic_group

@@ -159,35 +159,39 @@ class SolutionTransport1D:
         """Return saved 1D transport coefficient profiles on rho_grid."""
         return transport_1d_ops.raw_transport_profiles(self._solution, dimensional=dimensional)
 
-    def effective_profiles(self, *, dimensional=True):
-        """Return the runtime-effective 1D coefficients actually used by the solver."""
-        return transport_1d_ops.effective_transport_profiles(self._solution, dimensional=dimensional)
+    def effective_profiles(self, *, dimensional=True, rho=None, region="main"):
+        """Reconstruct effective coefficients on the main or an explicit radial branch."""
+        return transport_1d_ops.effective_transport_profiles(self._solution, dimensional=dimensional, rho=rho, region=region)
 
     def derived_profiles(self, *, dimensional=True):
         """Return derived 1D plasma profiles reconstructed from U_fs and Q_rad_fs."""
         return transport_1d_ops.derived_transport_profiles(self._solution, dimensional=dimensional)
 
-    def profile(self, name, *, effective=True, dimensional=True):
+    def profile(self, name, *, effective=True, dimensional=True, rho=None, region="main"):
         """Return a single 1D transport profile by name."""
         return transport_1d_ops.transport_profile(
             self._solution,
             name,
             effective=effective,
             dimensional=dimensional,
+            rho=rho, region=region,
         )
 
-    def coefficient_profiles(self, *, view=None, effective=True, dimensional=True):
+    def coefficient_profiles(self, *, view=None, effective=True, dimensional=True, rho=None, region="main"):
         """Return 1D transport coefficients or projected transport fields.
 
         With ``view=None`` the result is a 1D bundle on ``rho_grid``.
         With ``view='simple' | 'full' | 'gauss'`` the result is projected to the
-        requested solution view and includes the local ``rho`` field.
+        requested solution view and includes the local ``rho`` field. Effective
+        mesh fields use local topology. For 1D output, ``rho`` overrides the
+        saved grid and ``region`` selects main/core/main_sol/private_flux.
         """
         return transport_1d_ops.transport_coefficients(
             self._solution,
             view=view,
             effective=effective,
             dimensional=dimensional,
+            rho=rho, region=region,
         )
 
     def rho(self, *, view="simple"):
