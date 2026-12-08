@@ -257,6 +257,14 @@ class SolutionPlotting:
     def __init__(self, solution):
         self._solution = solution
 
+    def transport_profiles(self, *args, **kwargs):
+        """Plot raw/effective transport against rho; accepts axes for overlays."""
+        return plotting_ops.plot_transport_profiles(self._solution, *args, **kwargs)
+
+    def transport_2d(self, *args, **kwargs):
+        """Plot transport fields with local topology on the simple mesh."""
+        return plotting_ops.plot_transport_2d(self._solution, *args, **kwargs)
+
     def overview(self, *args, **kwargs):
         return plotting_ops.plot_overview(self._solution, *args, **kwargs)
 

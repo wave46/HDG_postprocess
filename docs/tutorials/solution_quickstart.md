@@ -110,6 +110,44 @@ not the solver's direct equilibrium evaluation at Gauss points. Older files
 without topology retain unshaped legacy-policy behavior; restricted policies or
 shapes require saved labels or the LCFS contour.
 
+### Plot transport profiles and maps
+
+```python
+fig, axes, profiles = solution.plot.transport_profiles(label="final")
+initial_solution.plot.transport_profiles(axes=axes, label="initial", ls="--")
+
+fig, axes, fields = solution.plot.transport_2d()
+
+# Select panels, units, raw/effective coefficients, or a radial branch.
+solution.plot.transport_profiles(coefficients=["d_fs", "chi_i_fs"],
+                                 region="private_flux", rho=[0.94, 0.95, 0.99])
+solution.plot.transport_2d(coefficients="d_fs", effective=False, dimensional=False,
+                           log=False, limits={"d_fs": (0.0, None)})
+```
+
+Both methods return `(fig, axes, data)` without calling `show()`. Defaults plot
+all available coefficients in physical units with the effective evaluator above:
+logarithmic diffusion and linear signed pinch, automatic labels and hidden spare
+panels. `coefficients` accepts one name or a sequence. `axes` accepts existing
+Matplotlib axes; `label` adds legends for 1D overlays. Additional 1D keyword
+arguments are passed to `Axes.plot` (for example `lw=2` or `ls="--"`).
+
+For effective 1D plots, the automatic rho grid includes the saved raw-profile
+samples, a dense background grid, band/ramp samples and the main-SOL extent from
+saved nodal rho when available. This resolves narrow features without changing
+the saved data. Pass `rho` to choose the sampling explicitly; raw 1D plots use
+the saved grid by default. `region` follows the branch convention above.
+
+The 2D method evaluates the simple nodal view with local topology and uses the
+existing mesh renderer. `n_levels` controls contours and `cmap` overrides the
+colormap. Colorbar ticks use readable values independently of contour levels.
+Pinch uses a signed colormap with a symmetric default range. `limits`
+maps coefficient names to bounds in the displayed units, also for log plots;
+`None` endpoints autoscale. No fixed diffusion floor is imposed for display.
+Nonpositive values (and triangles containing them) are omitted on log plots;
+all-zero fields use linear scale. Use `log=False` to display zero diffusion.
+Returned coefficient data are unaffected by display masking.
+
 ## Pointwise access
 
 Pointwise access is grouped semantically:
