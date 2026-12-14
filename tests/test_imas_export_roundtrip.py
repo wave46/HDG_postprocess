@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 
@@ -44,6 +46,13 @@ def test_single_snapshot_imas_roundtrip_matches_sampled_fields(manifest_path, tm
     require_scenario_data(cfg)
 
     solution = _load_solution_from_scenario(cfg)
+    physics = solution.parameters["physics"]
+    physics.pop("impurity_name", None)
+    physics.pop("impurity_concentration", None)
+    physics["n_impurities"] = 0
+    solution.sources.cooling_factor("full")
+    cooling_factor = solution.views.glob.sources.cooling_factor
+    np.testing.assert_array_equal(cooling_factor, np.zeros_like(cooling_factor))
     grid = RectangularGrid2D.from_solution_bounds(solution, dr=0.05, dz=0.05)
     metadata = IMASExportMetadata(
         description="roundtrip single snapshot",
@@ -57,7 +66,12 @@ def test_single_snapshot_imas_roundtrip_matches_sampled_fields(manifest_path, tm
 
     write_imas_netcdf(solution, db_path, metadata, grid)
 
-    _, equilibrium, plasma = load_ids(db_path, occurrence=0)
+    summary, equilibrium, plasma = load_ids(db_path, occurrence=0)
+    for ids in (summary, plasma):
+        exported = json.loads(str(ids.code.parameters))
+        assert exported["n_impurities"] == 0
+        assert exported["impurity_names"] == []
+        assert exported["impurity_concentrations"] == []
     actual_eq = equilibrium_slice(equilibrium, plasma, time_index=0)
     actual_plasma = plasma_slice(plasma, time_index=0)
 

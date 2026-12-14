@@ -36,6 +36,7 @@ def normalize_impurity_radiation_metadata(
     """Normalize new mixture metadata and legacy scalar impurity settings.
 
     New Fortran outputs store plural impurity metadata directly in ``physics``.
+    A zero species count may be stored without species arrays.
     Older files store only scalar ``impurity_name`` / ``impurity_concentration``;
     when old atomic setup has been configured, its single cooling table is exposed
     as a one-column coefficient matrix.
@@ -72,24 +73,23 @@ def _has_legacy_scalar_metadata(physics):
 
 
 def _metadata_from_mixture_fields(physics, *, require_coefficients):
-    missing = [
-        key
-        for key in ("n_impurities", "impurity_names", "impurity_concentrations")
-        if key not in physics
-    ]
-    if missing:
-        raise ValueError(f"Incomplete impurity radiation metadata; missing {missing}.")
-
+    if "n_impurities" not in physics:
+        raise ValueError("Incomplete impurity radiation metadata; missing ['n_impurities'].")
     n_impurities = int(_as_scalar(physics["n_impurities"]))
-    names = _normalize_names(physics["impurity_names"], n_impurities)
-    concentrations = _normalize_concentrations(physics["impurity_concentrations"], n_impurities)
+    if n_impurities != 0:
+        missing = [key for key in ("impurity_names", "impurity_concentrations") if key not in physics]
+        if missing:
+            raise ValueError(f"Incomplete impurity radiation metadata; missing {missing}.")
+
+    names = _normalize_names(physics.get("impurity_names", ()), n_impurities)
+    concentrations = _normalize_concentrations(physics.get("impurity_concentrations", ()), n_impurities)
     coefficients = None
     if "impurity_cooling_coefficients_adim" in physics:
         coefficients = _normalize_coefficients(
             physics["impurity_cooling_coefficients_adim"],
             n_impurities,
         )
-    elif require_coefficients:
+    elif require_coefficients and n_impurities != 0:
         raise ValueError("physics/impurity_cooling_coefficients_adim is required.")
 
     return ImpurityRadiationMetadata(

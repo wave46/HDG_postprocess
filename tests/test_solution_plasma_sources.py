@@ -1,9 +1,21 @@
 import numpy as np
+import pytest
 import scipy.io
 
+from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
 from hdg_postprocess.formats import load_from_file
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def test_count_only_impurity_metadata_accepts_empty_mixture():
+    metadata = normalize_impurity_radiation_metadata({"n_impurities": 0}, require_coefficients=True)
+    assert metadata.n_impurities == 0
+    assert metadata.impurity_names == ()
+    assert metadata.impurity_concentrations.size == 0
+
+    with pytest.raises(ValueError, match="Incomplete impurity radiation metadata"):
+        normalize_impurity_radiation_metadata({"n_impurities": 1})
 
 
 def _load_reference_element(path):

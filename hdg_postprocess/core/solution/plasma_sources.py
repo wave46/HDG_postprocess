@@ -459,6 +459,8 @@ def _assign_simple_view(solution, field_name, full_values):
 
 def _impurity_cooling_factors_for_solution(solution, conservative):
     metadata = get_impurity_radiation_metadata(solution, require_coefficients=True)
+    if metadata.n_impurities == 0:
+        return np.empty((*conservative.shape[:-1], 0))
     if _uses_saved_impurity_coefficients(solution):
         return calculate_impurity_cooling_factors_cons(
             conservative,
