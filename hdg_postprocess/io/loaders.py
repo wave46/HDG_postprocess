@@ -1,8 +1,18 @@
 from copy import deepcopy
 
+import numpy as np
 from silx.io.dictdump import h5todict
 
 from .types import NormalizedMeshData, NormalizedSolutionData
+
+NEUTRAL_WALL_SOURCE_KEYS = {
+    "element_puff_total",
+    "element_pump_total",
+    "element_net_total",
+    "puff_flux_density",
+    "pump_flux_density",
+    "net_flux_density",
+}
 
 
 def _build_partition_filename(path, name_base, n_partition, n_partitions):
@@ -48,6 +58,19 @@ def _extract_solution_partition(solution_file, parameters):
     if "magnetic_psi" in magnetic_group:
         equilibrium["poloidal_flux"] = magnetic_group["magnetic_psi"].T
 
+    for key in ("rho_pol_norm", "topology_region"):
+        if key in magnetic_group:
+            equilibrium[key] = magnetic_group[key].T
+    equilibrium["topology_ids"] = {
+        name: magnetic_group["region_id_" + name]
+        for name in ("core", "main_sol", "private_flux") if "region_id_" + name in magnetic_group
+    }
+
+    # Geometry saved by the solver; shared across partitions, no nodal reassembly.
+    equilibrium["heat_geometry"] = {
+        key: magnetic_group[key].T for key in ("lcfs_contour", "axis", "lcfs_source_id") if key in magnetic_group
+    }
+
     solution_boundary_data = {}
     if "boundary_flags" in boundary_group:
         solution_boundary_data["boundary_flags"] = boundary_group["boundary_flags"].T
@@ -59,13 +82,83 @@ def _extract_solution_partition(solution_file, parameters):
     elif "extfaces" in boundary_group:
         solution_boundary_data["exterior_faces"] = boundary_group["extfaces"].T.astype(int) - 1
 
+    transport_1d = {}
+    transport_group = None
+    if "transport_1d" in solution_file:
+        transport_group = solution_file["transport_1d"]
+    elif isinstance(solution_group, dict) and "transport_1d" in solution_group:
+        transport_group = solution_group["transport_1d"]
+    if transport_group is not None:
+        for key, value in transport_group.items():
+            transport_1d[key] = value
+
+    neutral_flux_limiter_diagnostics = _extract_neutral_flux_limiter_diagnostics(solution_file, parameters.get("physics", {}))
+
+    neutral_wall_source_diagnostics = {}
+    if _has_nested(solution_file, ("diagnostics", "balance", "neutrals", "particles", "nodal_wall_sources")):
+        diagnostics_group = _nested(solution_file, ("diagnostics", "balance", "neutrals", "particles", "nodal_wall_sources"))
+        for key, value in diagnostics_group.items():
+            if key in NEUTRAL_WALL_SOURCE_KEYS:
+                neutral_wall_source_diagnostics[key] = value
+    elif "neutral_wall_sources_diagnostics" in solution_file:
+        diagnostics_group = solution_file["neutral_wall_sources_diagnostics"]
+        for key, value in diagnostics_group.items():
+            if key in NEUTRAL_WALL_SOURCE_KEYS:
+                neutral_wall_source_diagnostics[key] = value
+
     return {
         "raw_solution": solution_group["u"],
         "raw_solution_skeleton": solution_group["u_tilde"],
         "raw_gradient": solution_group["q"],
         "equilibrium": equilibrium,
         "boundary_info": solution_boundary_data,
+        "transport_1d": transport_1d,
+        "neutral_flux_limiter_diagnostics": neutral_flux_limiter_diagnostics,
+        "neutral_wall_source_diagnostics": neutral_wall_source_diagnostics,
     }
+
+
+def _extract_neutral_flux_limiter_diagnostics(solution_file, physics):
+    fields_path = ("diagnostics", "neutral_flux_limiter", "fields")
+    if not _has_nested(solution_file, fields_path):
+        return dict(solution_file.get("neutral_flux_limiter_diagnostics", {}))
+
+    fields = _nested(solution_file, fields_path)
+    dnn = fields["dnn"]
+    phi = fields["phi"]
+    gamma_unlimited = fields["gamma_unlimited_norm"]
+    gamma_cap = fields["gamma_cap"]
+    diagnostics = {
+        "Dnn": dnn,
+        "phi": phi,
+        "Gamma_unlim": gamma_unlimited,
+        "Gamma_max": gamma_cap,
+        "D_eff": phi * dnn,
+        "Gamma_lim": phi * gamma_unlimited,
+    }
+    if "neutral_flux_limiter_eps" in physics:
+        regularized_flux = np.hypot(gamma_unlimited, physics["neutral_flux_limiter_eps"])
+        # Match the solver's finite sentinel for positive flux with a zero cap.
+        zero_cap_ratio = np.where(regularized_flux > 0.0, np.finfo(regularized_flux.dtype).max, 0.0)
+        diagnostics["activation_ratio"] = np.divide(
+            regularized_flux, gamma_cap, out=zero_cap_ratio, where=gamma_cap > 0.0,
+        )
+    return diagnostics
+
+
+def _has_nested(container, path):
+    try:
+        _nested(container, path)
+    except KeyError:
+        return False
+    return True
+
+
+def _nested(container, path):
+    current = container
+    for key in path:
+        current = current[key]
+    return current
 
 
 def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None, n_partitions=1):
@@ -74,6 +167,9 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
     raw_gradients = []
     raw_equilibriums = []
     raw_solution_boundary_infos = []
+    raw_transport_1d = []
+    raw_neutral_flux_limiter_diagnostics = []
+    raw_neutral_wall_source_diagnostics = []
 
     parameters = None
 
@@ -90,6 +186,9 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
         raw_gradients.append(partition_data["raw_gradient"])
         raw_equilibriums.append(partition_data["equilibrium"])
         raw_solution_boundary_infos.append(partition_data["boundary_info"])
+        raw_transport_1d.append(partition_data["transport_1d"])
+        raw_neutral_flux_limiter_diagnostics.append(partition_data["neutral_flux_limiter_diagnostics"])
+        raw_neutral_wall_source_diagnostics.append(partition_data["neutral_wall_source_diagnostics"])
 
     if meshpath is None and meshname_base is None:
         meshpath = solpath
@@ -103,6 +202,9 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
         raw_gradients=raw_gradients,
         raw_equilibriums=raw_equilibriums,
         raw_solution_boundary_infos=raw_solution_boundary_infos,
+        raw_transport_1d=raw_transport_1d,
+        raw_neutral_flux_limiter_diagnostics=raw_neutral_flux_limiter_diagnostics,
+        raw_neutral_wall_source_diagnostics=raw_neutral_wall_source_diagnostics,
         parameters=parameters,
         n_partitions=n_partitions,
         mesh_path=meshpath,

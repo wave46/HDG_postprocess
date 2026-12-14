@@ -76,6 +76,78 @@ profile = solution.sample.line(r_line, z_line, ["n", "te", "ti"])
 
 `solution.fields.*` returns assembled plasma arrays, `solution.equilibrium.*` exposes cached equilibrium views and derived equilibrium helpers, `analysis.power_balance()` evaluates the integrated source and sink terms, and `sample.line(...)` interpolates the requested variables along an arbitrary curve without exposing the low-level interpolator machinery.
 
+## Transport coefficients
+
+```python
+# Effective perpendicular diffusion and radial pinch, in physical units.
+main = solution.transport_1d.coefficient_profiles()
+pfr = solution.transport_1d.coefficient_profiles(rho=[0.94, 0.95, 0.99], region="private_flux")
+fields = solution.transport_1d.coefficient_profiles(view="simple")
+raw = solution.transport_1d.coefficient_profiles(effective=False, dimensional=False)
+```
+
+For 1D output, omission of `rho` uses the saved `rho_grid`. `region="main"`
+(default) follows the core through rho=1 and main SOL above it; explicit branches
+are `core`, `main_sol`, and `private_flux`. Choose rho values on the intended
+branch. Custom rho values resolve narrow bands independently of the saved grid.
+The same arguments are available on `effective_profiles()` and `profile(name)`.
+
+Effective coefficients follow solver order: parameter-file and imported
+background, modeled interpolation/floors/blending under its topology policy,
+then the prescribed band and far-SOL/PFR minimum. Saved `band_rho`, `far_sol_rho`
+and `far_sol_pfr_rho` resolve OMP inputs without recomputing the equilibrium map.
+The scalar pinch includes its window, region policy and whether any equations
+receive it; `params.pinch_equations` identifies those equations. Diffusion is the
+perpendicular coefficient; isotropic additions and numerical stabilization are
+separate. Unit conversion is applied last.
+
+Mesh views (`simple`, `full`, `gauss`) choose regions from local geometry;
+explicit `rho`/`region` arguments are for 1D output only. Nodal views prefer the
+solver's saved rho and region labels. Gauss views reconstruct rho from the
+interpolated normalized flux and classify coordinates against the saved LCFS
+contour; integer region labels are never interpolated. This is a reconstruction,
+not the solver's direct equilibrium evaluation at Gauss points. Older files
+without topology retain unshaped legacy-policy behavior; restricted policies or
+shapes require saved labels or the LCFS contour.
+
+### Plot transport profiles and maps
+
+```python
+fig, axes, profiles = solution.plot.transport_profiles(label="final")
+initial_solution.plot.transport_profiles(axes=axes, label="initial", ls="--")
+
+fig, axes, fields = solution.plot.transport_2d()
+
+# Select panels, units, raw/effective coefficients, or a radial branch.
+solution.plot.transport_profiles(coefficients=["d_fs", "chi_i_fs"],
+                                 region="private_flux", rho=[0.94, 0.95, 0.99])
+solution.plot.transport_2d(coefficients="d_fs", effective=False, dimensional=False,
+                           log=False, limits={"d_fs": (0.0, None)})
+```
+
+Both methods return `(fig, axes, data)` without calling `show()`. Defaults plot
+all available coefficients in physical units with the effective evaluator above:
+logarithmic diffusion and linear signed pinch, automatic labels and hidden spare
+panels. `coefficients` accepts one name or a sequence. `axes` accepts existing
+Matplotlib axes; `label` adds legends for 1D overlays. Additional 1D keyword
+arguments are passed to `Axes.plot` (for example `lw=2` or `ls="--"`).
+
+For effective 1D plots, the automatic rho grid includes the saved raw-profile
+samples, a dense background grid, band/ramp samples and the main-SOL extent from
+saved nodal rho when available. This resolves narrow features without changing
+the saved data. Pass `rho` to choose the sampling explicitly; raw 1D plots use
+the saved grid by default. `region` follows the branch convention above.
+
+The 2D method evaluates the simple nodal view with local topology and uses the
+existing mesh renderer. `n_levels` controls contours and `cmap` overrides the
+colormap. Colorbar ticks use readable values independently of contour levels.
+Pinch uses a signed colormap with a symmetric default range. `limits`
+maps coefficient names to bounds in the displayed units, also for log plots;
+`None` endpoints autoscale. No fixed diffusion floor is imposed for display.
+Nonpositive values (and triangles containing them) are omitted on log plots;
+all-zero fields use linear scale. Use `log=False` to display zero diffusion.
+Returned coefficient data are unaffected by display masking.
+
 ## Pointwise access
 
 Pointwise access is grouped semantically:

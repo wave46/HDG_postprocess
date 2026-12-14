@@ -91,6 +91,16 @@ class SolutionFields:
             raise ValueError("Physical boundary fields are not initialized yet; use conservative boundary data for now.")
         raise ValueError(f"Unsupported physical view: {view}")
 
+    def heat_flux(self, view="full", *, species="e", component="total", skeleton=False, classical=False):
+        """Physical q_parallel [W/m²], following saved transport switches/caps.
+
+        component: total/conductive/convective; classical=True bypasses regional
+        corrections and saturation. Skeleton is available at boundary Gauss points.
+        """
+        from hdg_postprocess.core.solution.heat_flux import heat_flux_view
+        return heat_flux_view(self._solution, view, species=species, component=component,
+                              skeleton=skeleton, classical=classical)
+
     def initialize_physical(self, view="both"):
         physical_ops.init_phys_variables(self._solution, which=view)
 
@@ -128,6 +138,11 @@ class SolutionAssembly:
 class SolutionEquilibrium:
     def __init__(self, solution):
         self._solution = solution
+
+    def core_heat_geometry(self):
+        """Cached reconstructed circuit table, including its source description."""
+        from hdg_postprocess.core.solution.heat_flux import core_geometry
+        return core_geometry(self._solution)
 
     def magnetic_field(self, view="simple"):
         target_view = self._prepare_view(view)
@@ -197,12 +212,14 @@ class SolutionAnalysis:
     def power_losses_to_wall(self):
         return analysis_ops.calculate_power_losses_to_wall(self._solution)
 
-    def boundary_summary(self):
-        boundary_ops.calculate_boundary_summary(self._solution)
+    def boundary_summary(self, boundaries=None, variables=None, cryopump_power=None):
+        boundary_ops.calculate_boundary_summary(
+            self._solution,
+            boundaries=boundaries,
+            variables=variables,
+            cryopump_power=cryopump_power,
+        )
         return self._solution.summary.boundary.profile
-
-    def wall_profile(self):
-        return boundary_ops.summary_along_the_wall(self._solution)
 
 
 class SolutionSampling:
@@ -239,6 +256,14 @@ class SolutionSampling:
 class SolutionPlotting:
     def __init__(self, solution):
         self._solution = solution
+
+    def transport_profiles(self, *args, **kwargs):
+        """Plot raw/effective transport against rho; accepts axes for overlays."""
+        return plotting_ops.plot_transport_profiles(self._solution, *args, **kwargs)
+
+    def transport_2d(self, *args, **kwargs):
+        """Plot transport fields with local topology on the simple mesh."""
+        return plotting_ops.plot_transport_2d(self._solution, *args, **kwargs)
 
     def overview(self, *args, **kwargs):
         return plotting_ops.plot_overview(self._solution, *args, **kwargs)

@@ -13,6 +13,8 @@ class EquilibriumViewState:
     magnetic_field_unit: object = None
     jtor: object = None
     poloidal_flux: object = None
+    rho_pol_norm: object = None
+    topology_region: object = None
     a: object = None
     qcyl: object = None
 
@@ -36,6 +38,8 @@ class SourceViewState:
     electron_gain_rec: object = None
     electron_sink_cooling_factor: object = None
     cooling_factor: object = None
+    impurity_cooling_factors: object = None
+    impurity_radiation: object = None
     cx_source: object = None
     external_heating: object = None
     external_heating_e: object = None
@@ -52,6 +56,8 @@ class SourceSummaryState:
     electron_sink_rec_total: object = None
     electron_gain_rec_total: object = None
     electron_sink_cooling_factor_total: object = None
+    impurity_radiation_species_names: object = None
+    impurity_radiation_total_by_species: object = None
     external_heating_total: object = None
     external_heating_e_total: object = None
     external_heating_i_total: object = None
@@ -108,6 +114,7 @@ class PhysicalConstantState:
 
 @dataclass
 class SolutionCacheState:
+    core_heat_geometry: object = None
     boundary_gauss_boundaries: object = None
     boundary_gauss_ordering: object = None
     boundary_gauss_connectivity: object = None
@@ -177,6 +184,9 @@ class RawPartitionState:
     gradients: object = None
     equilibriums: object = None
     boundary_infos: object = None
+    transport_1d: object = None
+    neutral_flux_limiter_diagnostics: object = None
+    neutral_wall_source_diagnostics: object = None
 
 
 @dataclass

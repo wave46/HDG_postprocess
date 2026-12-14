@@ -317,9 +317,9 @@ def calculate_grad_Ti_par_cons(solutions,gradients,Br,Bz,Bt,T0,Mref,L0,cons_idx)
     """
     calculates parallel gradient of ion temerature value based on conservatives values
     """
-    grad, shape = _flatten_gradient_nodes(gradients)
+    sol, grad, shape = _flatten_solution_gradient_nodes(solutions, gradients)
     Br_res, Bz_res, Bt_res, _ = _flatten_parallel_inputs(Br, Bz, Bt)
-    grad_ti = calculate_grad_Ti_cons(solutions, grad, T0, Mref, L0, cons_idx)
+    grad_ti = calculate_grad_Ti_cons(sol, grad, T0, Mref, L0, cons_idx)
     res = _parallel_gradient(grad_ti, Br_res, Bz_res, Bt_res)
     return _reshape_scalar(res, shape)
 
@@ -346,9 +346,9 @@ def calculate_grad_Te_par_cons(solutions,gradients,Br,Bz,Bt,T0,Mref,L0,cons_idx)
     """
     calculates parallel gradient of electron temerature value based on conservatives values
     """
-    grad, shape = _flatten_gradient_nodes(gradients)
+    sol, grad, shape = _flatten_solution_gradient_nodes(solutions, gradients)
     Br_res, Bz_res, Bt_res, _ = _flatten_parallel_inputs(Br, Bz, Bt)
-    grad_te = calculate_grad_Te_cons(solutions, grad, T0, Mref, L0, cons_idx)
+    grad_te = calculate_grad_Te_cons(sol, grad, T0, Mref, L0, cons_idx)
     res = _parallel_gradient(grad_te, Br_res, Bz_res, Bt_res)
     return _reshape_scalar(res, shape)
 
@@ -469,6 +469,14 @@ def calculate_dk_cons(solutions,dk_params,q_cyl,R,D0,cons_idx):
         res = res.reshape(dimensions[0],dimensions[1])
     return res*D0
 
+def calculate_un_cons(solutions,u0,cons_idx):
+    """
+    calculates normal velocity value based on conservatives values
+    """
+    sol, shape = _flatten_solution_nodes(solutions)
+    res = u0 * _sol(sol, b'Gamman', cons_idx) / _sol(sol, b'rhon', cons_idx)
+    return _reshape_scalar(res, shape)
+
 def calculate_q_cyl(R,Br,Bz,Bt,a):
     """
     calculates q_cyl for points with given major radii R, magnetic filed and minor radii a
@@ -503,6 +511,45 @@ def calculate_parallel_flux_cons(solutions,gamma0,cons_idx):
     res = gamma0 * _sol(sol, b'Gamma', cons_idx)
     return _reshape_scalar(res, shape)
 
+def calculate_parallel_heat_conduction(temperature, gradient_parallel, coefficient, temperature_cap,
+                                       *, exponent=2.5, correction=1., saturation_flux=None,
+                                       temperature_floor=None):
+    """Conductive q_parallel [W/m2] from SI arrays, without solution/mesh access.
+
+    Temperature/cap/floor are in eV, gradient in eV/m and coefficient in
+    W/(m eV**(exponent+1)). Apply the dimensionless conductivity correction before
+    the cap; optionally saturate conduction at the positive flux [W/m2]. Use
+    infinity to disable a cap or saturation locally. Defaults are classical.
+    """
+    temperature = np.asarray(temperature)
+    if temperature_floor is not None:
+        temperature = np.maximum(temperature, temperature_floor)
+    conductivity = np.minimum(temperature**exponent*correction, np.asarray(temperature_cap)**exponent)
+    flux = -coefficient*conductivity*gradient_parallel
+    if saturation_flux is not None:
+        flux = flux/(1+np.abs(flux)/saturation_flux)
+    return flux
+
+
+def calculate_core_heat_conduction_factor(mode, temperature, density, length, epsilon, species):
+    """Dimensionless conductivity correction using eV, m^-3 and circuit metres."""
+    if mode == 'mean_free_path':
+        return 1/(1+7.5e16*temperature**2/(density*length))
+    if mode != 'neoclassical':
+        raise ValueError(f'Unknown core_heat_conduction_mode {mode!r}.')
+    # Exact constants/fits in MHDG core_corrections.f90; singly charged ions.
+    collision_scale = (4*np.pi*8.8541878128e-12/1.602176634e-19**2)**2*1.602176634e-19**2
+    if species == 'e':
+        collision_scale *= 3/(4*np.sqrt(2*np.pi))
+        amplitude, a, b, c, d, prefactor = 1., 2.01, 1.53, .52, .89, .58
+    else:
+        collision_scale *= 3/(4*np.sqrt(np.pi))
+        amplitude = .66+1.88*np.sqrt(epsilon)-1.54*epsilon
+        a, b, c, d, prefactor = 1.03, .31, 1.17, .74, 1.60
+    x = length*density*15/(2*np.pi*collision_scale*temperature**2)
+    return prefactor/(amplitude/(epsilon**1.5+a*epsilon**.75*np.sqrt(x)+b*x)+c*x/(1+d*x))
+
+
 def calculate_parallel_ion_heat_flux_par_conv_cons(solutions,n0,T0,Mref,kb,mD,u0,cons_idx):
     """
     calculates parallel convective ion heat flux value based on conservatives values
@@ -524,9 +571,8 @@ def calculate_parallel_ion_heat_flux_par_cond_cons(solutions,gradients,Br,Bz,Bt,
         solutions, gradients, Br, Bz, Bt
     )
     ti = calculate_Ti_cons(sol,T0,Mref,cons_idx)
-    ti = np.minimum(Tmax,ti)
     grad_ti_par = calculate_grad_Ti_par_cons(sol,grad,Br_res,Bz_res,Bt_res,T0,Mref,L0,cons_idx)
-    res = -q0*ti**(5/2)*grad_ti_par
+    res = calculate_parallel_heat_conduction(ti, grad_ti_par, q0, Tmax)
     return _reshape_scalar(res, shape)
 
 
@@ -566,9 +612,8 @@ def calculate_parallel_electron_heat_flux_par_cond_cons(solutions,gradients,Br,B
         solutions, gradients, Br, Bz, Bt
     )
     te = calculate_Te_cons(sol,T0,Mref,cons_idx)
-    te = np.minimum(Tmax,te)
     grad_te_par = calculate_grad_Te_par_cons(sol,grad,Br_res,Bz_res,Bt_res,T0,Mref,L0,cons_idx)
-    res = -q0*te**(5/2)*grad_te_par
+    res = calculate_parallel_heat_conduction(te, grad_te_par, q0, Tmax)
     return _reshape_scalar(res, shape)
 
 

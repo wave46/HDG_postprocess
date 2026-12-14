@@ -2,8 +2,27 @@ import numpy as np
 import scipy.io
 
 from hdg_postprocess.formats import load_from_file
+from hdg_postprocess.routines.neutrals import calculate_neutral_perp_flux_wall_cons
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def test_neutral_wall_flux_uses_vertical_magnetic_field():
+    # Resolving the gradient (1, 4) against B = (1, 2, 2) leaves a vertical component of 2.
+    # A purely vertical field removes all vertical flux, and a toroidal field removes none.
+    flux = calculate_neutral_perp_flux_wall_cons(
+        solutions=np.ones((1, 3, 1)),
+        gradients=np.broadcast_to([1.0, 4.0], (1, 3, 1, 2)),
+        dnn_parameters={"const": True, "dnn_max": 3.0},
+        atomic_parameters={},
+        Br=np.array([[1.0, 0.0, 0.0]]),
+        Bz=np.array([[2.0, 1.0, 0.0]]),
+        Bt=np.array([[2.0, 0.0, 1.0]]),
+        n=np.broadcast_to([0.0, 1.0], (1, 3, 2)),
+        n0=1.0, L0=1.0, charge=1.0, m_i=1.0, T0=1.0, Mref=1.0, t0=1.0,
+        cons_idx={b"rhon": 0},
+    )
+    np.testing.assert_allclose(flux, [[6.0, 0.0, 12.0]])
 
 
 def _load_reference_element(path):

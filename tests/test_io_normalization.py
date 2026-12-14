@@ -1,5 +1,9 @@
 import json
 
+import h5py
+import numpy as np
+import pytest
+
 from hdg_postprocess.io import detect_mesh_format, detect_solution_format, load_mesh_data, load_solution_data
 from silx.io.dictdump import h5todict
 
@@ -66,3 +70,181 @@ def test_normalized_mesh_data_contains_parallel_metadata(manifest_path):
     assert len(mesh_data.raw_vertices) == 8
     assert len(mesh_data.raw_rest_mesh_data) == 8
     assert "loc2glob_el" in mesh_data.raw_rest_mesh_data[0]
+
+
+def test_load_solution_data_extracts_optional_transport_1d_group(tmp_path):
+    path = tmp_path / "toy_solution.h5"
+    with h5py.File(path, "w") as h5:
+        sim = h5.create_group("simulation_parameters")
+        sim.create_group("switches").create_dataset("ohmicsrc", data=np.array([0]))
+        adim = sim.create_group("adimensionalization")
+        adim.create_dataset("time_scale", data=np.array([1.0]))
+        phys = sim.create_group("physics")
+        phys.create_dataset("n0", data=np.array([1.0]))
+
+        sol = h5.create_group("solution")
+        sol.create_dataset("u", data=np.zeros((4, 1)))
+        sol.create_dataset("u_tilde", data=np.zeros((4, 1)))
+        sol.create_dataset("q", data=np.zeros((4, 1)))
+
+        mag = h5.create_group("magnetic")
+        mag.create_dataset("magnetic_field", data=np.zeros((2, 1)))
+        mag.create_dataset("rho_pol_norm", data=[.94, 1.2])
+        mag.create_dataset("topology_region", data=[3, 2])
+        mag.create_dataset("region_id_private_flux", data=[3])
+
+        mesh = h5.create_group("mesh")
+        mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
+        mesh.create_dataset("extfaces", data=np.array([[1]]))
+
+        tr = h5.create_group("transport_1d")
+        profiles = tr.create_group("profiles")
+        profiles.create_dataset("rho_grid", data=np.linspace(0.0, 1.0, 5))
+        profiles.create_dataset("shell_weight", data=np.arange(5.0))
+        profiles.create_dataset("U_fs", data=np.arange(10.0).reshape(5, 2))
+        profiles.create_dataset("Q_rad_fs", data=np.arange(10.0).reshape(5, 2))
+        coeffs = tr.create_group("coefficients")
+        coeffs.create_dataset("chi_i_fs", data=np.linspace(1.0, 2.0, 5))
+        coeffs.create_dataset("d_fs", data=np.linspace(3.0, 4.0, 5))
+        params = tr.create_group("params")
+        params.create_dataset("rho_edge", data=np.array([0.99]))
+
+    solution_data = load_solution_data(str(tmp_path) + "/", "toy_solution", None, None, 1)
+
+    assert solution_data.raw_transport_1d is not None
+    assert np.allclose(solution_data.raw_transport_1d[0]["profiles"]["rho_grid"], np.linspace(0.0, 1.0, 5))
+    assert solution_data.raw_transport_1d[0]["profiles"]["U_fs"].shape == (5, 2)
+    assert solution_data.raw_transport_1d[0]["profiles"]["Q_rad_fs"].shape == (5, 2)
+    assert solution_data.raw_transport_1d[0]["coefficients"]["chi_i_fs"].shape == (5,)
+    assert solution_data.raw_transport_1d[0]["params"]["rho_edge"].shape == (1,)
+
+    equilibrium = solution_data.raw_equilibriums[0]
+    np.testing.assert_allclose(equilibrium["rho_pol_norm"], [.94, 1.2])
+    np.testing.assert_array_equal(equilibrium["topology_region"], [3, 2])
+    np.testing.assert_array_equal(equilibrium["topology_ids"]["private_flux"], [3])
+
+
+@pytest.mark.parametrize("layout, epsilon", [("legacy", None), ("current", 0.0), ("current", 0.5)])
+def test_load_solution_data_extracts_optional_neutral_limiter_diagnostics(tmp_path, layout, epsilon):
+    dnn = np.arange(1.0, 7.0)
+    phi = np.linspace(0.0, 1.0, 6)
+    gamma = np.array([0.0, 0.0, 1.0, 2.0, 4.0, 8.0])
+    cap = np.array([0.0, 1.0, 0.0, 2.0, 8.0, 4.0])
+    path = tmp_path / "toy_solution.h5"
+    with h5py.File(path, "w") as h5:
+        sim = h5.create_group("simulation_parameters")
+        sim.create_group("switches").create_dataset("ohmicsrc", data=np.array([0]))
+        sim.create_group("adimensionalization")
+        physics = sim.create_group("physics")
+        if epsilon is not None:
+            physics.create_dataset("neutral_flux_limiter_eps", data=[epsilon])
+
+        sol = h5.create_group("solution")
+        sol.create_dataset("u", data=np.zeros((6, 1)))
+        sol.create_dataset("u_tilde", data=np.zeros((4, 1)))
+        sol.create_dataset("q", data=np.zeros((12, 1)))
+
+        mag = h5.create_group("magnetic")
+        mag.create_dataset("magnetic_field", data=np.zeros((3, 1)))
+
+        mesh = h5.create_group("mesh")
+        mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
+        mesh.create_dataset("extfaces", data=np.array([[1]]))
+
+        if layout == "legacy":
+            limiter = h5.create_group("neutral_flux_limiter_diagnostics")
+            limiter.create_dataset("Dnn", data=dnn)
+        else:
+            limiter = h5.create_group("diagnostics/neutral_flux_limiter/fields")
+            limiter.create_dataset("dnn", data=dnn)
+            limiter.create_dataset("gamma_unlimited_norm", data=gamma)
+            limiter.create_dataset("gamma_cap", data=cap)
+        limiter.create_dataset("phi", data=phi)
+
+    solution_data = load_solution_data(str(tmp_path) + "/", "toy_solution", None, None, 1)
+
+    diagnostics = solution_data.raw_neutral_flux_limiter_diagnostics[0]
+    np.testing.assert_array_equal(diagnostics["Dnn"], dnn)
+    np.testing.assert_array_equal(diagnostics["phi"], phi)
+    if layout == "legacy":
+        assert set(diagnostics) == {"Dnn", "phi"}
+    else:
+        np.testing.assert_array_equal(diagnostics["Gamma_unlim"], gamma)
+        np.testing.assert_array_equal(diagnostics["Gamma_max"], cap)
+        np.testing.assert_allclose(diagnostics["D_eff"], phi * dnn)
+        np.testing.assert_allclose(diagnostics["Gamma_lim"], phi * gamma)
+        huge = np.finfo(float).max
+        np.testing.assert_allclose(
+            diagnostics["activation_ratio"],
+            [huge if epsilon > 0 else 0.0, epsilon, huge, *np.hypot(gamma[3:], epsilon) / cap[3:]],
+        )
+
+
+def test_load_solution_data_extracts_optional_neutral_wall_source_diagnostics(tmp_path):
+    path = tmp_path / "toy_solution.h5"
+    with h5py.File(path, "w") as h5:
+        sim = h5.create_group("simulation_parameters")
+        sim.create_group("switches").create_dataset("ohmicsrc", data=np.array([0]))
+        sim.create_group("adimensionalization")
+        sim.create_group("physics")
+
+        sol = h5.create_group("solution")
+        sol.create_dataset("u", data=np.zeros((6, 1)))
+        sol.create_dataset("u_tilde", data=np.zeros((4, 1)))
+        sol.create_dataset("q", data=np.zeros((12, 1)))
+
+        mag = h5.create_group("magnetic")
+        mag.create_dataset("magnetic_field", data=np.zeros((3, 1)))
+
+        mesh = h5.create_group("mesh")
+        mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
+        mesh.create_dataset("extfaces", data=np.array([[1]]))
+
+        wall = h5.create_group("neutral_wall_sources_diagnostics")
+        wall.create_dataset("element_puff_total", data=np.array([3.0]))
+        wall.create_dataset("element_pump_total", data=np.array([1.0]))
+        wall.create_dataset("element_net_total", data=np.array([2.0]))
+        wall.create_dataset("net_flux_density", data=np.arange(6.0))
+
+    solution_data = load_solution_data(str(tmp_path) + "/", "toy_solution", None, None, 1)
+
+    diagnostics = solution_data.raw_neutral_wall_source_diagnostics[0]
+    assert diagnostics["element_puff_total"] == 3.0
+    assert diagnostics["element_pump_total"] == 1.0
+    assert diagnostics["element_net_total"] == 2.0
+    assert np.allclose(diagnostics["net_flux_density"], np.arange(6.0))
+
+
+def test_load_solution_data_extracts_new_diagnostics_wall_sources(tmp_path):
+    path = tmp_path / "toy_solution.h5"
+    with h5py.File(path, "w") as h5:
+        sim = h5.create_group("simulation_parameters")
+        sim.create_group("switches").create_dataset("ohmicsrc", data=np.array([0]))
+        sim.create_group("adimensionalization")
+        sim.create_group("physics")
+
+        sol = h5.create_group("solution")
+        sol.create_dataset("u", data=np.zeros((6, 1)))
+        sol.create_dataset("u_tilde", data=np.zeros((4, 1)))
+        sol.create_dataset("q", data=np.zeros((12, 1)))
+
+        mag = h5.create_group("magnetic")
+        mag.create_dataset("magnetic_field", data=np.zeros((3, 1)))
+
+        mesh = h5.create_group("mesh")
+        mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
+        mesh.create_dataset("extfaces", data=np.array([[1]]))
+
+        wall = h5.create_group("diagnostics/balance/neutrals/particles/nodal_wall_sources")
+        wall.create_dataset("element_puff_total", data=np.array([3.0]))
+        wall.create_dataset("element_pump_total", data=np.array([1.0]))
+        wall.create_dataset("element_net_total", data=np.array([2.0]))
+        wall.create_dataset("net_flux_density", data=np.arange(6.0))
+
+    solution_data = load_solution_data(str(tmp_path) + "/", "toy_solution", None, None, 1)
+
+    diagnostics = solution_data.raw_neutral_wall_source_diagnostics[0]
+    assert diagnostics["element_puff_total"] == 3.0
+    assert diagnostics["element_pump_total"] == 1.0
+    assert diagnostics["element_net_total"] == 2.0
+    assert np.allclose(diagnostics["net_flux_density"], np.arange(6.0))
