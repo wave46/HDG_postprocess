@@ -26,11 +26,17 @@ def _normalize_simulation_parameters(parameters):
     for key, item in normalized["adimensionalization"].items():
         if len(item) == 1:
             normalized["adimensionalization"][key] = item[0]
-    for key, item in normalized["physics"].items():
-        if key == "atomic":
-            normalized["physics"][key] = item
-        elif len(item) == 1:
-            normalized["physics"][key] = item[0]
+    physics = normalized["physics"]
+    for key, item in physics.items():
+        if key != "atomic" and len(item) == 1:
+            physics[key] = item[0]
+
+    for saved_name, field in (
+        ("external_heating_ions", "external_heating_i"),
+        ("external_heating_electrons", "external_heating_e"),
+    ):
+        if saved_name in physics:
+            physics.setdefault(field, physics.pop(saved_name))
     return normalized
 
 

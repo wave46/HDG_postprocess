@@ -72,6 +72,32 @@ def test_normalized_mesh_data_contains_parallel_metadata(manifest_path):
     assert "loc2glob_el" in mesh_data.raw_rest_mesh_data[0]
 
 
+@pytest.mark.parametrize(
+    ("ion_name", "electron_name"),
+    [
+        ("external_heating_ions", "external_heating_electrons"),
+        ("external_heating_i", "external_heating_e"),
+    ],
+)
+def test_load_solution_data_normalizes_split_external_heating(tmp_path, ion_name, electron_name):
+    ion_heating = [1.0, 2.0, 3.0]
+    electron_heating = [4.0, 5.0, 6.0]
+    with h5py.File(tmp_path / "toy_solution.h5", "w") as h5:
+        sim = h5.create_group("simulation_parameters")
+        sim.create_dataset("adimensionalization/time_scale", data=[1.0])
+        sim.create_dataset("switches/ohmicsrc", data=[0])
+        sim.create_dataset(f"physics/{ion_name}", data=ion_heating)
+        sim.create_dataset(f"physics/{electron_name}", data=electron_heating)
+        for field in ("u", "u_tilde", "q"):
+            h5.create_dataset(f"solution/{field}", data=np.zeros((4, 1)))
+        h5.create_dataset("magnetic/magnetic_field", data=np.zeros((2, 1)))
+
+    data = load_solution_data(f"{tmp_path}/", "toy_solution")
+
+    np.testing.assert_array_equal(data.parameters["physics"]["external_heating_i"], ion_heating)
+    np.testing.assert_array_equal(data.parameters["physics"]["external_heating_e"], electron_heating)
+
+
 def test_load_solution_data_extracts_optional_transport_1d_group(tmp_path):
     path = tmp_path / "toy_solution.h5"
     with h5py.File(path, "w") as h5:
