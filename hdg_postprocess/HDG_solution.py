@@ -338,7 +338,7 @@ class HDGsolution:
 
     @property
     def neutral_flux_limiter_diagnostics(self):
-        """Element-node neutral flux limiter diagnostics loaded from the solution file."""
+        """Element-node limiter diagnostics saved or reconstructed from the solution file."""
         return self._neutral_flux_limiter_diagnostics
 
     @property

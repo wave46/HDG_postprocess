@@ -32,11 +32,11 @@ SUPPORTED_RECOMPUTE_MODES = ("diagnostics_only", "lagged_flux_limiter")
 
 
 def diagnostic_field(solution, name, view="element"):
-    """Return one saved limiter diagnostic as element-node or averaged node data."""
+    """Return one saved or reconstructed limiter diagnostic on element or mesh nodes."""
     dataset = _dataset_name(name)
     diagnostics = solution.neutral_flux_limiter_diagnostics
     if not diagnostics:
-        raise ValueError("This solution does not contain /neutral_flux_limiter_diagnostics.")
+        raise ValueError("This solution does not contain neutral flux limiter diagnostics.")
     if dataset not in diagnostics:
         raise KeyError(f"Neutral flux limiter diagnostic '{dataset}' is not available.")
     values = diagnostics[dataset]
@@ -72,7 +72,7 @@ def summarize_diagnostics(solution, activation_tol=1.0e-12):
     """Return min/max and activation fractions for saved limiter diagnostics."""
     diagnostics = solution.neutral_flux_limiter_diagnostics
     if not diagnostics:
-        raise ValueError("This solution does not contain /neutral_flux_limiter_diagnostics.")
+        raise ValueError("This solution does not contain neutral flux limiter diagnostics.")
     summary = {}
     for key, values in diagnostics.items():
         summary[key] = {
@@ -133,7 +133,11 @@ def recompute_neutral_flux_limiter_diagnostics(
     neutral_diffusion_parameters=None,
     flux_convention="diffusion_only",
 ):
-    """Recompute neutral limiter diagnostics independently from saved diagnostic targets."""
+    """Recompute diagnostics using the legacy diffusion-only flux convention.
+
+    Current solver outputs can include neutral pressure flux and perpendicular
+    projection in the saved flux norm. Read those diagnostics with diagnostic_field.
+    """
     if flux_convention != "diffusion_only":
         raise ValueError(
             f"Unsupported neutral limiter flux convention '{flux_convention}'. "
@@ -224,7 +228,7 @@ def compare_neutral_flux_limiter_diagnostics(
     """Compare independently recomputed limiter diagnostics against saved targets."""
     saved = solution.neutral_flux_limiter_diagnostics
     if not saved:
-        raise ValueError("This solution does not contain /neutral_flux_limiter_diagnostics.")
+        raise ValueError("This solution does not contain neutral flux limiter diagnostics.")
     recomputed = recompute_neutral_flux_limiter_diagnostics(
         solution,
         atomic_parameters=atomic_parameters,
@@ -255,7 +259,7 @@ def check_saved_diagnostic_identities(solution, atol=1.0e-12, rtol=1.0e-10, stri
     """Check identities that use saved diagnostics only as consistency targets."""
     diagnostics = solution.neutral_flux_limiter_diagnostics
     if not diagnostics:
-        raise ValueError("This solution does not contain /neutral_flux_limiter_diagnostics.")
+        raise ValueError("This solution does not contain neutral flux limiter diagnostics.")
     required = ("Dnn", "phi", "D_eff", "Gamma_unlim", "Gamma_lim")
     missing = [key for key in required if key not in diagnostics]
     if missing:

@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+import numpy as np
 from silx.io.dictdump import h5todict
 
 from .types import NormalizedMeshData, NormalizedSolutionData
@@ -91,11 +92,7 @@ def _extract_solution_partition(solution_file, parameters):
         for key, value in transport_group.items():
             transport_1d[key] = value
 
-    neutral_flux_limiter_diagnostics = {}
-    if "neutral_flux_limiter_diagnostics" in solution_file:
-        diagnostics_group = solution_file["neutral_flux_limiter_diagnostics"]
-        for key, value in diagnostics_group.items():
-            neutral_flux_limiter_diagnostics[key] = value
+    neutral_flux_limiter_diagnostics = _extract_neutral_flux_limiter_diagnostics(solution_file, parameters["physics"])
 
     neutral_wall_source_diagnostics = {}
     if _has_nested(solution_file, ("diagnostics", "balance", "neutrals", "particles", "nodal_wall_sources")):
@@ -119,6 +116,34 @@ def _extract_solution_partition(solution_file, parameters):
         "neutral_flux_limiter_diagnostics": neutral_flux_limiter_diagnostics,
         "neutral_wall_source_diagnostics": neutral_wall_source_diagnostics,
     }
+
+
+def _extract_neutral_flux_limiter_diagnostics(solution_file, physics):
+    fields_path = ("diagnostics", "neutral_flux_limiter", "fields")
+    if not _has_nested(solution_file, fields_path):
+        return dict(solution_file.get("neutral_flux_limiter_diagnostics", {}))
+
+    fields = _nested(solution_file, fields_path)
+    dnn = fields["dnn"]
+    phi = fields["phi"]
+    gamma_unlimited = fields["gamma_unlimited_norm"]
+    gamma_cap = fields["gamma_cap"]
+    diagnostics = {
+        "Dnn": dnn,
+        "phi": phi,
+        "Gamma_unlim": gamma_unlimited,
+        "Gamma_max": gamma_cap,
+        "D_eff": phi * dnn,
+        "Gamma_lim": phi * gamma_unlimited,
+    }
+    if "neutral_flux_limiter_eps" in physics:
+        regularized_flux = np.hypot(gamma_unlimited, physics["neutral_flux_limiter_eps"])
+        # Match the solver's finite sentinel for positive flux with a zero cap.
+        zero_cap_ratio = np.where(regularized_flux > 0.0, np.finfo(regularized_flux.dtype).max, 0.0)
+        diagnostics["activation_ratio"] = np.divide(
+            regularized_flux, gamma_cap, out=zero_cap_ratio, where=gamma_cap > 0.0,
+        )
+    return diagnostics
 
 
 def _has_nested(container, path):

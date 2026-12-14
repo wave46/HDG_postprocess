@@ -2,6 +2,7 @@ import json
 
 import h5py
 import numpy as np
+import pytest
 
 from hdg_postprocess.io import detect_mesh_format, detect_solution_format, load_mesh_data, load_solution_data
 from silx.io.dictdump import h5todict
@@ -123,13 +124,20 @@ def test_load_solution_data_extracts_optional_transport_1d_group(tmp_path):
     np.testing.assert_array_equal(equilibrium["topology_ids"]["private_flux"], [3])
 
 
-def test_load_solution_data_extracts_optional_neutral_limiter_diagnostics(tmp_path):
+@pytest.mark.parametrize("layout, epsilon", [("legacy", None), ("current", 0.0), ("current", 0.5)])
+def test_load_solution_data_extracts_optional_neutral_limiter_diagnostics(tmp_path, layout, epsilon):
+    dnn = np.arange(1.0, 7.0)
+    phi = np.linspace(0.0, 1.0, 6)
+    gamma = np.array([0.0, 0.0, 1.0, 2.0, 4.0, 8.0])
+    cap = np.array([0.0, 1.0, 0.0, 2.0, 8.0, 4.0])
     path = tmp_path / "toy_solution.h5"
     with h5py.File(path, "w") as h5:
         sim = h5.create_group("simulation_parameters")
         sim.create_group("switches").create_dataset("ohmicsrc", data=np.array([0]))
         sim.create_group("adimensionalization")
-        sim.create_group("physics")
+        physics = sim.create_group("physics")
+        if epsilon is not None:
+            physics.create_dataset("neutral_flux_limiter_eps", data=[epsilon])
 
         sol = h5.create_group("solution")
         sol.create_dataset("u", data=np.zeros((6, 1)))
@@ -143,15 +151,33 @@ def test_load_solution_data_extracts_optional_neutral_limiter_diagnostics(tmp_pa
         mesh.create_dataset("boundaryFlag", data=np.array([[1]]))
         mesh.create_dataset("extfaces", data=np.array([[1]]))
 
-        limiter = h5.create_group("neutral_flux_limiter_diagnostics")
-        limiter.create_dataset("Dnn", data=np.arange(6.0))
-        limiter.create_dataset("phi", data=np.linspace(0.0, 1.0, 6))
+        if layout == "legacy":
+            limiter = h5.create_group("neutral_flux_limiter_diagnostics")
+            limiter.create_dataset("Dnn", data=dnn)
+        else:
+            limiter = h5.create_group("diagnostics/neutral_flux_limiter/fields")
+            limiter.create_dataset("dnn", data=dnn)
+            limiter.create_dataset("gamma_unlimited_norm", data=gamma)
+            limiter.create_dataset("gamma_cap", data=cap)
+        limiter.create_dataset("phi", data=phi)
 
     solution_data = load_solution_data(str(tmp_path) + "/", "toy_solution", None, None, 1)
 
-    assert solution_data.raw_neutral_flux_limiter_diagnostics is not None
-    assert np.allclose(solution_data.raw_neutral_flux_limiter_diagnostics[0]["Dnn"], np.arange(6.0))
-    assert np.allclose(solution_data.raw_neutral_flux_limiter_diagnostics[0]["phi"], np.linspace(0.0, 1.0, 6))
+    diagnostics = solution_data.raw_neutral_flux_limiter_diagnostics[0]
+    np.testing.assert_array_equal(diagnostics["Dnn"], dnn)
+    np.testing.assert_array_equal(diagnostics["phi"], phi)
+    if layout == "legacy":
+        assert set(diagnostics) == {"Dnn", "phi"}
+    else:
+        np.testing.assert_array_equal(diagnostics["Gamma_unlim"], gamma)
+        np.testing.assert_array_equal(diagnostics["Gamma_max"], cap)
+        np.testing.assert_allclose(diagnostics["D_eff"], phi * dnn)
+        np.testing.assert_allclose(diagnostics["Gamma_lim"], phi * gamma)
+        huge = np.finfo(float).max
+        np.testing.assert_allclose(
+            diagnostics["activation_ratio"],
+            [huge if epsilon > 0 else 0.0, epsilon, huge, *np.hypot(gamma[3:], epsilon) / cap[3:]],
+        )
 
 
 def test_load_solution_data_extracts_optional_neutral_wall_source_diagnostics(tmp_path):
