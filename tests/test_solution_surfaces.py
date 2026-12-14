@@ -21,9 +21,33 @@ def test_surface_te_methods_return_finite_values(manifest_path):
         cfg["n_partitions"],
     )
 
+    configure_solution_setup(sol, reference_element=cfg["reference_element"])
+    ion_field = "q_i_tot_dep_bc_skeleton"
+    electron_field = "q_e_tot_dep_bc_skeleton"
+    boundary = sol.analysis.boundary_summary(variables=[ion_field, electron_field])
+    rho_boundary = np.sqrt(np.clip(boundary["psi"], 0.0, None))
+    rho_wall = float(np.nanmedian(rho_boundary))
+    width = 1e-2
+    deposited_heat = boundary[ion_field] + boundary[electron_field]
+    abs_q_dep = sol.flux_surface.boundary_average("abs_q_dep", rho_wall, width=width)
+    q_dep_integral = sol.flux_surface.boundary_integral("q_dep", rho_wall, width=width)
+    q_dep_abs_integral = sol.flux_surface.boundary_integral(np.abs(deposited_heat), rho_wall, width=width)
+
+    selected = np.abs(rho_boundary - rho_wall) <= width
+    weights = boundary["ds"][selected]
+    assert weights.sum() > 0.0
+    expected_abs_integral = np.sum(np.abs(deposited_heat[selected]) * weights)
+    np.testing.assert_allclose(abs_q_dep, expected_abs_integral / weights.sum())
+    np.testing.assert_allclose(q_dep_integral, np.sum(deposited_heat[selected] * weights))
+    np.testing.assert_allclose(q_dep_abs_integral, expected_abs_integral)
+    np.testing.assert_allclose(
+        sol.flux_surface.boundary_integral(ion_field, rho_wall, width=width),
+        np.sum(boundary[ion_field][selected] * weights),
+    )
+    assert sol.summary.boundary.profile is boundary
+
     configure_solution_setup(
         sol,
-        reference_element=cfg["reference_element"],
         radiation_model=cfg["radiation_model"],
         atomic_data_dir="demos/data/atomic",
         neutral_diffusion=True,
@@ -44,16 +68,6 @@ def test_surface_te_methods_return_finite_values(manifest_path):
     n_integral = sol.flux_surface.integral("n", 0.8, method="gauss_shell", width=2e-3)
     q_par = sol.flux_surface.average("q_par", 0.8, method="gauss_shell", width=2e-3)
     abs_q_par = sol.flux_surface.average("abs_q_par", 0.8, method="gauss_shell", width=2e-3)
-    boundary = sol.analysis.boundary_summary()
-    rho_boundary = np.sqrt(np.clip(boundary["psi"], 0.0, None))
-    rho_wall = float(np.nanmedian(rho_boundary))
-    abs_q_dep = sol.flux_surface.boundary_average("abs_q_dep", rho_wall, width=1e-2)
-    q_dep_integral = sol.flux_surface.boundary_integral("q_dep", rho_wall, width=1e-2)
-    q_dep_abs_integral = sol.flux_surface.boundary_integral(
-        np.abs(boundary["q_i_tot_dep_bc_skeleton"] + boundary["q_e_tot_dep_bc_skeleton"]),
-        rho_wall,
-        width=1e-2,
-    )
     collisionality = sol.flux_surface.collisionality(0.8, method="gauss_shell", width=2e-3)
     pinch_factor = sol.flux_surface.pinch_factor(0.8, method="gauss_shell", width=2e-3)
     pinch_velocity = sol.flux_surface.pinch_velocity(0.8, 1.0, rho_edge=0.99, method="gauss_shell", width=2e-3)
@@ -77,11 +91,6 @@ def test_surface_te_methods_return_finite_values(manifest_path):
     assert np.isfinite(q_par)
     assert np.isfinite(abs_q_par)
     assert abs_q_par >= 0.0
-    assert np.isfinite(abs_q_dep)
-    assert abs_q_dep >= 0.0
-    assert np.isfinite(q_dep_integral)
-    assert np.isfinite(q_dep_abs_integral)
-    assert q_dep_abs_integral >= 0.0
     assert np.isfinite(collisionality)
     assert np.isfinite(pinch_factor)
     assert np.isfinite(pinch_velocity)

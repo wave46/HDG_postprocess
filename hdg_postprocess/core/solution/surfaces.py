@@ -1,5 +1,6 @@
 import numpy as np
 
+from hdg_postprocess.core.solution.boundary import calculate_boundary_summary
 
 
 _PHYSICAL_FIELDS = {
@@ -15,6 +16,15 @@ _PHYSICAL_FIELDS = {
 _GAUSS_DERIVED_FIELDS = {"sion", "ionization", "q_i_par", "q_e_par", "q_par", "abs_q_par"}
 
 _GEOMETRY_FIELDS = {"minor_radius", "major_radius", "epsilon", "q", "psi", "btor"}
+
+_ION_SHEATH_HEAT = "q_i_tot_dep_bc_skeleton"
+_ELECTRON_SHEATH_HEAT = "q_e_tot_dep_bc_skeleton"
+_DEPOSITED_HEAT_COMPONENTS = {
+    "q_dep": (_ION_SHEATH_HEAT, _ELECTRON_SHEATH_HEAT),
+    "q_tot_dep": (_ION_SHEATH_HEAT, _ELECTRON_SHEATH_HEAT),
+    "q_i_dep": (_ION_SHEATH_HEAT,),
+    "q_e_dep": (_ELECTRON_SHEATH_HEAT,),
+}
 
 
 def average_on_surfaces(solution, field, rho, *, method="gauss_shell", width=1e-3):
@@ -321,32 +331,25 @@ def _gauss_scalar_and_rho(solution, field):
 
 
 def _boundary_scalar_rho_weights(solution, field):
-    summary = solution.analysis.boundary_summary()
-    values = _boundary_field(summary, field)
+    variables = ()
+    absolute = False
+    if isinstance(field, str):
+        name = field.lower()
+        signed_name = name[4:] if name.startswith("abs_") else name
+        components = _DEPOSITED_HEAT_COMPONENTS.get(signed_name)
+        variables = components if components is not None else (name,)
+        absolute = components is not None and signed_name != name
+
+    summary = calculate_boundary_summary(solution, variables=variables, cache=False)
+    values = field
+    if variables:
+        first, *remaining = variables
+        values = sum((summary[component] for component in remaining), summary[first])
+        if absolute:
+            values = np.abs(values)
     rho = np.sqrt(np.clip(np.asarray(summary["psi"], dtype=float), 0.0, None))
     weights = np.asarray(summary["ds"], dtype=float)
     return np.asarray(values, dtype=float), rho, weights
-
-
-def _boundary_field(summary, field):
-    if not isinstance(field, str):
-        return field
-    field = field.lower()
-    if field in {"q_dep", "q_tot_dep"}:
-        return summary["q_i_tot_dep_bc_skeleton"] + summary["q_e_tot_dep_bc_skeleton"]
-    if field in {"abs_q_dep", "abs_q_tot_dep"}:
-        return np.abs(summary["q_i_tot_dep_bc_skeleton"] + summary["q_e_tot_dep_bc_skeleton"])
-    if field == "q_i_dep":
-        return summary["q_i_tot_dep_bc_skeleton"]
-    if field == "q_e_dep":
-        return summary["q_e_tot_dep_bc_skeleton"]
-    if field == "abs_q_i_dep":
-        return np.abs(summary["q_i_tot_dep_bc_skeleton"])
-    if field == "abs_q_e_dep":
-        return np.abs(summary["q_e_tot_dep_bc_skeleton"])
-    if field in summary:
-        return summary[field]
-    raise KeyError(f"Unsupported boundary flux-surface field: {field}")
 
 
 def _node_field(solution, field):
