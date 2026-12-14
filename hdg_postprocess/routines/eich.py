@@ -135,7 +135,8 @@ def fit_parallel_eich_auto(x_mm, q_MW_m2, *, endpoint_fraction=.70):
                     peak_mm=peak, peak_flux_MW_m2=peak_flux, upturn_mm=upturn, trials=trials)
     selected = trials[1].copy()
     if not selected['eligible']:
-        return empty | metadata | {'status': selected['error']}, np.array([]), np.array([])
+        empty.update(metadata, status=selected['error'])
+        return empty, np.array([]), np.array([])
     usable = [trial for trial in trials if trial['eligible']]
     complete = len(usable) == 3 and len({trial['samples'] for trial in usable}) == 3
     ranges = {key: [min(trial[key] for trial in usable), max(trial[key] for trial in usable)]
