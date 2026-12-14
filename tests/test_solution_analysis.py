@@ -50,7 +50,8 @@ def test_boundary_wall_sources_are_zero_when_moved_to_elements():
     assert np.allclose(boundary_ops._calculate_gamma_pump_wall(solution, boundary_context), 0.0)
 
 
-def test_solution_analysis_surface(manifest_path, baselines_dir):
+@pytest.mark.parametrize("previous_summary", ["full", "parallel_heat", "boundary_subset"])
+def test_solution_analysis_surface(manifest_path, baselines_dir, previous_summary):
     scenarios = scenario_map(manifest_path)
     cfg = scenarios["power_balance_with_cooling"]
     require_scenario_data(cfg)
@@ -72,8 +73,23 @@ def test_solution_analysis_surface(manifest_path, baselines_dir):
     sol.parameters["physics"]["R_E"] = cfg["r_e_override"]
 
     boundary_summary = sol.analysis.boundary_summary()
+    if previous_summary == "parallel_heat":
+        # Same selection used by the notebook's parallel OMP / Eich helper.
+        sol.analysis.boundary_summary(
+            variables=["q_i_par_skeleton", "q_e_par_skeleton", "b_n", "normal_vector"],
+        )
+        assert "q_i_tot_dep_bc_skeleton" not in sol.summary.boundary.profile
+    elif previous_summary == "boundary_subset":
+        boundary_ids = np.unique(sol.raw.boundary_infos[0]["boundary_flags"])
+        sol.analysis.boundary_summary(
+            boundaries=[int(boundary_ids[0])],
+            variables=["q_i_tot_dep_bc_skeleton", "q_e_tot_dep_bc_skeleton"],
+        )
+        assert sol.summary.boundary.profile["ds"].shape[0] < boundary_summary["ds"].shape[0]
+    previous_profile = sol.summary.boundary.profile
     power_balance = sol.analysis.power_balance()
 
+    assert sol.summary.boundary.profile is previous_profile
     assert np.allclose(boundary_summary["b_n"][:10], baseline["boundary_summary"]["bn_head"])
     assert np.isclose(np.sum(boundary_summary["ds"]), baseline["boundary_summary"]["ds_total"])
     assert np.isclose(power_balance["total_loss"], baseline["power_balance"]["total_loss"])

@@ -124,17 +124,28 @@ def calculate_volumetric_sources(solution):
 
 def calculate_power_losses_to_wall(solution):
     boundary_summary = solution.summary.boundary
-    if boundary_summary.profile is None:
-        print("Calculating boundary summary first")
-        boundary_ops.calculate_boundary_summary(solution)
+    if (
+        boundary_summary.ion_energy_sheath_loss_total is not None
+        and boundary_summary.electron_energy_sheath_loss_total is not None
+    ):
+        return
+
+    # The last profile may contain selected variables or selected boundaries.
+    # Global wall losses require both sheath heat fluxes over every boundary.
+    print("Calculating boundary heat fluxes for power balance")
+    profile = boundary_ops.calculate_boundary_summary(
+        solution,
+        variables=["q_i_tot_dep_bc_skeleton", "q_e_tot_dep_bc_skeleton"],
+        cache=boundary_summary.profile is None,
+    )
 
     if boundary_summary.ion_energy_sheath_loss_total is None:
         boundary_summary.ion_energy_sheath_loss_total = (
-            boundary_summary.profile["q_i_tot_dep_bc_skeleton"] * boundary_summary.profile["ds"]
+            profile["q_i_tot_dep_bc_skeleton"] * profile["ds"]
         ).sum()
     if boundary_summary.electron_energy_sheath_loss_total is None:
         boundary_summary.electron_energy_sheath_loss_total = (
-            boundary_summary.profile["q_e_tot_dep_bc_skeleton"] * boundary_summary.profile["ds"]
+            profile["q_e_tot_dep_bc_skeleton"] * profile["ds"]
         ).sum()
 
 

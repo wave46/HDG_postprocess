@@ -81,13 +81,14 @@ _BOUNDARY_SUMMARY_DEPENDENCIES = {
     ),
 }
 
-def calculate_boundary_summary(solution, boundaries=None, variables=None, cryopump_power=None):
-    """Calculate ordered boundary-Gauss diagnostics for the requested boundaries."""
+def calculate_boundary_summary(solution, boundaries=None, variables=None, cryopump_power=None, *, cache=True):
+    """Calculate ordered boundary-Gauss diagnostics; cache=False preserves the stored profile."""
     boundary_context = _build_boundary_context(solution, boundaries, cryopump_power=cryopump_power)
     requested_variables = _normalize_requested_boundary_variables(variables)
     result = _evaluate_boundary_summary(solution, boundary_context, requested_variables)
     _attach_boundary_geometry(solution, boundary_context, result)
-    solution.summary.boundary.profile = result
+    if cache:
+        solution.summary.boundary.profile = result
     return result
 
 
