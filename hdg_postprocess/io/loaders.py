@@ -92,7 +92,7 @@ def _extract_solution_partition(solution_file, parameters):
         for key, value in transport_group.items():
             transport_1d[key] = value
 
-    neutral_flux_limiter_diagnostics = _extract_neutral_flux_limiter_diagnostics(solution_file, parameters["physics"])
+    neutral_flux_limiter_diagnostics = _extract_neutral_flux_limiter_diagnostics(solution_file, parameters.get("physics", {}))
 
     neutral_wall_source_diagnostics = {}
     if _has_nested(solution_file, ("diagnostics", "balance", "neutrals", "particles", "nodal_wall_sources")):
