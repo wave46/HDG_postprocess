@@ -36,10 +36,13 @@ You typically need neutral-diffusion and turbulence parameters for:
 
 ## Expected local layout
 
-The demos assume a simple local structure such as:
+The demos can load external data from this layout under the repository root:
 
 ```text
-data/
+demos/data/
+  solutions/
+    transport_profiles.h5
+    transport_1d.h5
   reference_elements/
     reference_triangle_P4.mat
     reference_triangle_P8.mat
@@ -52,7 +55,7 @@ data/
     LZ_Tungsten_adas_fit_te_2e0_4e4.npy
 ```
 
-The path does not need to be exactly `data/`, but the helpers expect you to pass the location explicitly.
+The transport notebooks use these checkpoint filenames by default. To use your own files, set the checkpoint and its matching reference element in the notebook's setup cell.
 
 ## Reference element only
 
@@ -60,7 +63,7 @@ The path does not need to be exactly `data/`, but the helpers expect you to pass
 from hdg_postprocess.api import load_reference_element
 
 solution.mesh.metadata.reference_element = load_reference_element(
-    "data/reference_elements/reference_triangle_P8.mat"
+    "demos/data/reference_elements/reference_triangle_P8.mat"
 )
 ```
 
@@ -75,7 +78,7 @@ from hdg_postprocess.api import (
     make_turbulence_parameters,
 )
 
-atomic = make_atomic_parameters("nitrogen_cooling", data_dir="data/atomic")
+atomic = make_atomic_parameters("nitrogen_cooling", data_dir="demos/data/atomic")
 dnn = make_neutral_diffusion_parameters()
 dk = make_turbulence_parameters()
 ```
@@ -89,9 +92,9 @@ from hdg_postprocess.api import configure_solution_setup
 
 configure_solution_setup(
     solution,
-    reference_element="data/reference_elements/reference_triangle_P8.mat",
+    reference_element="demos/data/reference_elements/reference_triangle_P8.mat",
     radiation_model="nitrogen_cooling",
-    atomic_data_dir="data/atomic",
+    atomic_data_dir="demos/data/atomic",
     neutral_diffusion=True,
     turbulence=False,
 )

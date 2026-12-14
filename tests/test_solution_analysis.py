@@ -1,13 +1,13 @@
 import numpy as np
 import scipy.io
 import pytest
-from pathlib import Path
 from types import SimpleNamespace
 
+from hdg_postprocess.api import load_reference_element, load_solution
 from hdg_postprocess.core.solution import boundary as boundary_ops
 from hdg_postprocess.formats import load_from_file
 
-from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+from helpers import generate_baselines, load_baseline, load_manifest, require_scenario_data, scenario_map
 
 
 def _load_reference_element(path):
@@ -128,38 +128,52 @@ def test_boundary_summary_subset(manifest_path):
     assert subset_summary["b_n"].shape[0] < default_summary["b_n"].shape[0]
 
 
-def test_boundary_summary_neutral_wall_balance():
-    root = Path(__file__).resolve().parents[1]
-    solution_dir = root / "demos" / "data" / "solutions" / "limiter_case" / "diffred_test_neutralsgammapressure"
-    solution_base = "Sol2D_WEST_60527_P8_DPe0.100E+02_DPai0.314E+06_DPae0.105E+08"
-    reference_element = root / "demos" / "data" / "reference_elements" / "reference_triangle_P8.mat"
-    atomic_dir = root / "demos" / "data" / "atomic"
+@pytest.fixture(scope="session")
+def neutral_wall_case(project_root):
+    """Read the optional neutral-wall test checkpoint from demos/data/test_fixtures.json.
 
-    required = [
-        solution_dir / f"{solution_base}.h5",
-        reference_element,
-        atomic_dir / "alpha_iz.npy",
-        atomic_dir / "alpha_rec_2.1.8JH.npy",
-        atomic_dir / "alpha_energy_iz.npy",
-        atomic_dir / "alpha_energy_rec.npy",
-    ]
-    missing = [path for path in required if not path.exists()]
-    if missing:
-        shown = ", ".join(str(path.relative_to(root)) for path in missing[:3])
-        if len(missing) > 3:
-            shown += f", ... (+{len(missing) - 3} more)"
-        pytest.skip(f"Neutral wall diagnostic test requires local demo data not present in this checkout: {shown}")
+    Set ``neutral_wall.solution_file`` and ``neutral_wall.reference_element`` relative to
+    demos/data. Use a single-file checkpoint with an embedded mesh and a cryopump
+    boundary that lacks saved pump power. The balance test also loads demos/data/atomic.
+    """
+    data_dir = project_root / "demos" / "data"
+    config = data_dir / "test_fixtures.json"
+    case = load_manifest(config).get("neutral_wall") if config.is_file() else None
+    if case is None:
+        pytest.skip("Set neutral_wall in demos/data/test_fixtures.json to run the neutral wall tests.")
 
-    sol = load_from_file.load_HDG_solution_from_file(
-        f"{solution_dir}/",
-        solution_base,
-        n_partitions=1,
-    )
-    sol.mesh.metadata.reference_element = _load_reference_element(reference_element)
-    sol.additional_parameters.set_atomic(generate_baselines._make_atomic_params("none"))
+    solution_file = data_dir / case["solution_file"]
+    return {
+        "id": "neutral_wall",
+        "solution_path": f"{solution_file.parent}/",
+        "solution_base": solution_file.stem,
+        "n_partitions": 1,
+        "reference_element": data_dir / case["reference_element"],
+    }
+
+
+def _load_neutral_wall_solution(case, *, with_atomic_setup=False):
+    require_scenario_data({**case, "with_atomic_setup": with_atomic_setup})
+    sol = load_solution(case["solution_path"], case["solution_base"], n_partitions=case["n_partitions"])
+    sol.mesh.metadata.reference_element = load_reference_element(case["reference_element"])
+    if with_atomic_setup:
+        sol.additional_parameters.set_atomic(generate_baselines._make_atomic_params("none"))
+    return sol
+
+
+def _wall_boundary_tags(solution, *condition_codes):
+    tags = np.unique(solution.raw.boundary_infos[0]["boundary_flags"])
+    codes = boundary_ops._boundary_condition_codes(solution, tags)
+    return tags[np.isin(codes, condition_codes)]
+
+
+def test_boundary_summary_neutral_wall_balance(neutral_wall_case):
+    sol = _load_neutral_wall_solution(neutral_wall_case, with_atomic_setup=True)
+    boundaries = _wall_boundary_tags(sol, 50, 55, 56)
+    assert boundaries.size > 0
 
     summary = sol.analysis.boundary_summary(
-        boundaries=[5, 6, 9],
+        boundaries=boundaries,
         cryopump_power=10.0,
         variables=[
             "boundary_flag",
@@ -178,7 +192,7 @@ def test_boundary_summary_neutral_wall_balance():
         ],
     )
 
-    assert set(np.unique(summary["boundary_flag"])) <= {5, 6, 9}
+    assert set(np.unique(summary["boundary_flag"])) == set(boundaries)
     assert set(np.unique(summary["boundary_condition_code"])) <= {50, 55, 56}
     assert np.allclose(
         summary["neutral_flux"],
@@ -211,30 +225,13 @@ def test_boundary_summary_neutral_wall_balance():
         assert np.all(np.isfinite(summary[key]))
 
 
-def test_boundary_summary_requires_cryopump_override():
-    root = Path(__file__).resolve().parents[1]
-    solution_dir = root / "demos" / "data" / "solutions" / "limiter_case" / "diffred_test_neutralsgammapressure"
-    solution_base = "Sol2D_WEST_60527_P8_DPe0.100E+02_DPai0.314E+06_DPae0.105E+08"
-    reference_element = root / "demos" / "data" / "reference_elements" / "reference_triangle_P8.mat"
-
-    required = [
-        solution_dir / f"{solution_base}.h5",
-        reference_element,
-    ]
-    missing = [path for path in required if not path.exists()]
-    if missing:
-        shown = ", ".join(str(path.relative_to(root)) for path in missing)
-        pytest.skip(f"Cryopump override test requires local demo data not present in this checkout: {shown}")
-
-    sol = load_from_file.load_HDG_solution_from_file(
-        f"{solution_dir}/",
-        solution_base,
-        n_partitions=1,
-    )
-    sol.mesh.metadata.reference_element = _load_reference_element(reference_element)
+def test_boundary_summary_requires_cryopump_override(neutral_wall_case):
+    sol = _load_neutral_wall_solution(neutral_wall_case)
+    pump_boundaries = _wall_boundary_tags(sol, 55)
+    assert pump_boundaries.size > 0
 
     with pytest.raises(ValueError, match="Cryopump power is not saved"):
         sol.analysis.boundary_summary(
-            boundaries=[5, 6, 9],
+            boundaries=pump_boundaries,
             variables=["gamma_pump_wall"],
         )
