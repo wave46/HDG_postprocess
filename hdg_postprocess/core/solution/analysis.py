@@ -111,11 +111,17 @@ def calculate_volumetric_sources(solution):
         source_summary.external_heating_total = (
             source_summary.external_heating_e_total + source_summary.external_heating_i_total
         )
+    source_summary.impurity_radiation_species_names = None
+    source_summary.impurity_radiation_total_by_species = None
     if impurity_metadata is not None:
         source_summary.electron_sink_cooling_factor_total = np.sum(
             gauss_sources.electron_sink_cooling_factor * gauss_volumes
         )
-        if gauss_sources.impurity_radiation is not None:
+        # A legacy cooling fit can be supplied for a different species than the saved name.
+        if (
+            "impurity_cooling_coefficients_adim" in solution.parameters["physics"]
+            and gauss_sources.impurity_radiation is not None
+        ):
             species_totals = gauss_sources.impurity_radiation * gauss_volumes[..., None]
             sum_axes = tuple(range(species_totals.ndim - 1))
             source_summary.impurity_radiation_species_names = impurity_metadata.impurity_names
