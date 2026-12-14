@@ -140,6 +140,15 @@ def test_transport_1d_facade_profiles_and_derivations():
     assert np.allclose(derived_dim["ne_fs"], derived["ne_fs"] * 5.0)
     assert np.allclose(derived_dim["te_fs"], derived["te_fs"] * 7.0)
     assert np.allclose(derived_dim["dte_dr_fs"], derived["dte_dr_fs"] * 3.5)
+    charge_scale = sol.parameters["adimensionalization"]["charge_scale"]
+    np.testing.assert_allclose(
+        derived_dim["pe_fs"], derived_dim["ne_fs"] * derived_dim["te_fs"] * charge_scale,
+    )
+    np.testing.assert_allclose(
+        derived_dim["pi_fs"], derived_dim["ne_fs"] * derived_dim["ti_fs"] * charge_scale,
+    )
+    pressure_gradient_scale = 5.0 * 7.0 * charge_scale / 2.0
+    np.testing.assert_allclose(derived_dim["dpe_dr_fs"], derived["dpe_dr_fs"] * pressure_gradient_scale)
 
 
 @pytest.mark.parametrize("view", ["simple", "full", "gauss"])

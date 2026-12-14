@@ -343,8 +343,7 @@ def _dimensionalize(solution, name, values):
 def _dimensionalize_derived(solution, name, values):
     values = np.asarray(values, dtype=float)
     adim = solution.parameters["adimensionalization"]
-    mref = float(np.asarray(solution.parameters["physics"]["Mref"]).reshape(-1)[0])
-    pressure_scale = (2.0 / (3.0 * mref)) * float(adim["density_scale"]) * float(adim["temperature_scale"]) * float(adim["charge_scale"])
+    pressure_scale = float(adim["density_scale"]) * float(adim["temperature_scale"]) * float(adim["charge_scale"])
     if name == "ne_fs":
         return values * float(adim["density_scale"])
     if name in {"te_fs", "ti_fs"}:
