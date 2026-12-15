@@ -97,7 +97,7 @@ def _default_ticks(norm, *, ticks):
     vmax = getattr(norm, "vmax", None)
     if vmin is None or vmax is None:
         return ticks
-    if np.isfinite(vmin) and np.isfinite(vmax) and np.isclose(vmin, -vmax):
+    if np.isfinite(vmin) and np.isfinite(vmax) and vmin < vmax and np.isclose(vmin, -vmax):
         return np.linspace(vmin, vmax, 5)
     return ticks
 
@@ -109,7 +109,7 @@ def _default_levels(norm, *, n_levels, limits):
     vmax = getattr(norm, "vmax", None)
     if vmin is None or vmax is None:
         return None
-    if np.isfinite(vmin) and np.isfinite(vmax) and np.isclose(vmin, -vmax):
+    if np.isfinite(vmin) and np.isfinite(vmax) and vmin < vmax and np.isclose(vmin, -vmax):
         return np.linspace(vmin, vmax, n_levels)
     return None
 

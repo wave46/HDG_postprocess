@@ -11,6 +11,7 @@ from hdg_postprocess.routines.plasma import (
     calculate_nn_cons,
 )
 from hdg_postprocess.core.solution import preparation as prep_ops
+from hdg_postprocess.core.solution.poloidal import poloidal_physical_fields
 
 
 SIGNED_CMAP = "RdBu_r"
@@ -161,7 +162,11 @@ def plot_overview_difference(solution, second_solution, n_levels=100):
     return fig, axes, difference_dimensional
 
 
-def plot_overview_physical(solution, n_levels=100, limits=None, ticks=None):
+def plot_overview_physical(solution, n_levels=100, limits=None, ticks=None, *, plane=None):
+    if solution.ndim == 3:
+        return _plot_poloidal_overview(solution, n_levels, limits, ticks, plane)
+    if plane is not None:
+        raise ValueError("plane is only available for 3D checkpoints.")
     prep_ops.ensure_simple_physical(solution)
 
     colorbar_labels = [r"n [m$^{-3}$]", r"$n_n$ [m$^{-3}$]", r"$T_i [eV]$", r"$T_e [eV] $", r"M", r"$k$ [m$^2$/s$^2$]"]
@@ -237,6 +242,30 @@ def plot_overview_physical(solution, n_levels=100, limits=None, ticks=None):
                     limits=limit,
                 )
     return fig, axes, solutions_plot
+
+
+def _plot_poloidal_overview(solution, n_levels, limits, ticks, plane):
+    values, labels, angle = poloidal_physical_fields(solution, plane)
+    mesh = solution.mesh
+    if mesh.metadata.p_order is not None:
+        connectivity = mesh.geometry.connectivity_big
+    else:
+        triangles = [[0, 1, 2]] if mesh.mesh_parameters["element_type"] == "triangle" else [[0, 1, 2], [0, 2, 3]]
+        connectivity = mesh.global_state.connectivity[:, triangles].reshape(-1, 3)
+
+    n_rows = len(labels) // 2
+    fig, axes = plt.subplots(n_rows, 2, squeeze=False, figsize=(12, 5 * n_rows), constrained_layout=True)
+    for i, (ax, label) in enumerate(zip(axes.flat, labels)):
+        mesh.plot.full(
+            values[:, i], ax=ax, label=label, connectivity=connectivity, n_levels=n_levels,
+            limits=None if limits is None else limits[i], ticks=None if ticks is None else ticks[i],
+            cmap=SIGNED_CMAP if i == 1 else POSITIVE_CMAP,
+        )
+    if angle is None:
+        fig.suptitle("Toroidal average over the saved sector")
+    else:
+        fig.suptitle(f"Poloidal plane {plane} (φ = {np.degrees(angle):.3g}°)")
+    return fig, axes, values
 
 
 def plot_overview_physical_difference(solution, second_solution, n_levels=100):

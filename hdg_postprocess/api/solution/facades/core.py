@@ -272,8 +272,7 @@ class SolutionPlotting:
         return plotting_ops.plot_overview_difference(self._solution, *args, **kwargs)
 
     def physical_overview(self, *args, **kwargs):
-        if not self._solution.metadata.flags.simple_phys_initialized:
-            physical_ops.init_phys_variables(self._solution, which="simple")
+        """Plot physical fields. For 3D, select a saved plane or average over the toroidal sector."""
         return plotting_ops.plot_overview_physical(self._solution, *args, **kwargs)
 
     def physical_overview_difference(self, *args, **kwargs):

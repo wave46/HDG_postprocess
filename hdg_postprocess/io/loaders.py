@@ -28,7 +28,7 @@ def _normalize_simulation_parameters(parameters):
             normalized["adimensionalization"][key] = item[0]
     physics = normalized["physics"]
     for key, item in physics.items():
-        if key != "atomic" and len(item) == 1:
+        if key != "atomic" and isinstance(item, np.ndarray) and item.ndim and item.shape[0] == 1:
             physics[key] = item[0]
 
     for saved_name, field in (
@@ -257,6 +257,8 @@ def _extract_mesh_partition(mesh_file, n_partition, n_partitions):
         }
         if "elemSize" in mesh_group:
             mesh_partition["mesh_parameters"]["elemSize"] = mesh_group["elemSize"]
+        if "toroidal" in mesh_group:
+            mesh_partition["mesh_parameters"]["toroidal_angles"] = mesh_group["toroidal"]
 
     return mesh_partition
 

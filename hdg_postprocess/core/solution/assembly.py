@@ -4,6 +4,8 @@ from hdg_postprocess.core.solution import preparation as prep_ops
 
 
 def recombine_full_solution(solution):
+    if solution.ndim == 3:
+        raise NotImplementedError("Full solution assembly supports 2D solutions only.")
     if not solution.mesh.metadata.flags.combined_to_full:
         print("Combining full mesh first")
         solution.mesh.assembly.full()

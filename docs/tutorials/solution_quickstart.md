@@ -76,6 +76,29 @@ profile = solution.sample.line(r_line, z_line, ["n", "te", "ti"])
 
 `solution.fields.*` returns assembled plasma arrays, `solution.equilibrium.*` exposes cached equilibrium views and derived equilibrium helpers, `analysis.power_balance()` evaluates the integrated source and sink terms, and `sample.line(...)` interpolates the requested variables along an arbitrary curve without exposing the low-level interpolator machinery.
 
+## Poloidal plots from 3D checkpoints
+
+Load a combined solver checkpoint with its embedded mesh and use the same plotting entry point as in 2D.
+
+```python
+solution = load_solution(solution_path, solution_base)
+fig, axes, fields = solution.plot.physical_overview()
+slice_fig, slice_axes, slice_fields = solution.plot.physical_overview(plane=0)
+mesh_ax = solution.mesh.plot.full()
+```
+
+By default the plot shows the angle-weighted mean over the saved toroidal sector.
+It converts the saved states to physical fields first, then integrates between
+adjacent nodes of each toroidal element with the trapezoidal rule. `plane` selects
+a zero-based saved angle. At a shared plane the slice uses the trace from the
+element on the increasing-angle side. The final plane uses the last element's
+upper trace.
+
+The returned array has one row per poloidal mesh vertex and columns for density,
+parallel velocity, and, for thermal checkpoints, ion and electron temperature.
+Plot limits are in the displayed physical units. The plots use the embedded
+poloidal mesh and work without an external reference-element file.
+
 ## Transport coefficients
 
 ```python
