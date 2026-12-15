@@ -39,13 +39,13 @@ def calculate_power_balance(solution):
         power_balance["electron_sink_cooling_factor"] = source_summary.electron_sink_cooling_factor_total
         power_balance["electron_sink_tot"] += source_summary.electron_sink_cooling_factor_total
         if source_summary.impurity_radiation_total_by_species is not None:
-            power_balance["impurity_radiation_by_species"] = {
-                name: float(total)
-                for name, total in zip(
-                    source_summary.impurity_radiation_species_names,
-                    source_summary.impurity_radiation_total_by_species,
-                )
-            }
+            by_species = {}
+            for name, total in zip(
+                source_summary.impurity_radiation_species_names,
+                source_summary.impurity_radiation_total_by_species,
+            ):
+                by_species[name] = by_species.get(name, 0.0) + float(total)
+            power_balance["impurity_radiation_by_species"] = by_species
     power_balance["total_loss"] = power_balance["electron_sink_tot"] + power_balance["ion_sink_tot"]
     if "external_heating" in solution.parameters["physics"].keys():
         power_balance["external_heating"] = source_summary.external_heating_total

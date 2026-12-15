@@ -4,6 +4,7 @@ import pytest
 from types import SimpleNamespace
 
 from hdg_postprocess.api import load_reference_element, load_solution
+from hdg_postprocess.core.solution import analysis as analysis_ops
 from hdg_postprocess.core.solution import boundary as boundary_ops
 from hdg_postprocess.formats import load_from_file
 
@@ -48,6 +49,30 @@ def test_boundary_wall_sources_are_zero_when_moved_to_elements():
 
     assert np.allclose(boundary_ops._calculate_gamma_puff_wall(solution, boundary_context), 0.0)
     assert np.allclose(boundary_ops._calculate_gamma_pump_wall(solution, boundary_context), 0.0)
+
+
+def test_power_balance_sums_repeated_species(monkeypatch):
+    monkeypatch.setattr(analysis_ops, "calculate_volumetric_sources", lambda solution: None)
+    monkeypatch.setattr(analysis_ops, "calculate_power_losses_to_wall", lambda solution: None)
+    solution = SimpleNamespace(
+        parameters={"physics": {
+            "n_impurities": 3, "impurity_names": ["N", "W", "N"], "impurity_concentrations": [1e-3, 1e-4, 1e-4],
+        }},
+        summary=SimpleNamespace(
+            sources=SimpleNamespace(
+                ohmic_source_total=20.0,
+                electron_sink_iz_total=0.0, electron_sink_rec_total=0.0, electron_gain_rec_total=0.0,
+                ion_gain_iz_total=0.0, ion_sink_rec_total=0.0, ion_sink_cx_total=0.0,
+                electron_sink_cooling_factor_total=14.0,
+                impurity_radiation_species_names=["N", "W", "N"],
+                impurity_radiation_total_by_species=[5.0, 7.0, 2.0],
+            ),
+            boundary=SimpleNamespace(ion_energy_sheath_loss_total=0.0, electron_energy_sheath_loss_total=0.0),
+        ),
+    )
+    balance = analysis_ops.calculate_power_balance(solution)
+    assert balance["impurity_radiation_by_species"] == {"N": 7.0, "W": 7.0}
+    assert sum(balance["impurity_radiation_by_species"].values()) == balance["electron_sink_cooling_factor"]
 
 
 @pytest.mark.parametrize("previous_summary", ["full", "parallel_heat", "boundary_subset"])
