@@ -11,6 +11,7 @@ from hdg_postprocess.core.solution.neutral_flux_limiter import (
     neutral_diffusion_floor,
 )
 from hdg_postprocess.core.solution.neutrals import neutral_diffusion_parameters
+from hdg_postprocess.routines.tools import double_softplus
 
 
 def _parameters(
@@ -287,6 +288,13 @@ def test_saved_neutral_diffusion_limits_and_explicit_plotting_override():
     configure_solution_setup(sol, neutral_diffusion={**params, "dnn_min": 1.0})
     assert neutral_diffusion_parameters(sol)["dnn_min_adim"] == pytest.approx(0.5)
     assert sol.neutrals.limiter_diffusion_floor() == pytest.approx(0.2)
+
+
+def test_overlapping_diffusion_smoothing_uses_the_upper_limit_first():
+    raw = 0.91
+    result = double_softplus(np.array([raw]), 1.0, 1.0, 0.01, 10)
+    solver_value = 1.0 - 0.01 * np.log1p(np.exp((1.0 - raw) / 0.01))
+    np.testing.assert_allclose(result, [solver_value])
 
 
 def test_neutral_flux_limiter_recompute_rejects_off_mode():

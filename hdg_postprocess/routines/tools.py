@@ -36,10 +36,11 @@ def double_softplus(x, xmin, xmax, w, width):
     middle = (x >= lower_stop) & (x < upper_start)
     result[middle] = x[middle]
 
-    near_lower = (x >= lower_start) & (x < lower_stop)
+    # The solver applies the upper limit first when the smoothing bands overlap.
+    near_lower = (x < upper_start) & (x >= lower_start) & (x < lower_stop)
     result[near_lower] = xmin + xmin_scale * np.log(1 + np.exp((x[near_lower] - xmin) / xmin_scale))
 
-    below_lower = x < lower_start
+    below_lower = (x < upper_start) & (x < lower_start)
     result[below_lower] = xmin
 
     return result
