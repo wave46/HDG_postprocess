@@ -247,11 +247,7 @@ def plot_overview_physical(solution, n_levels=100, limits=None, ticks=None, *, p
 def _plot_poloidal_overview(solution, n_levels, limits, ticks, plane):
     values, labels, angle = poloidal_physical_fields(solution, plane)
     mesh = solution.mesh
-    if mesh.metadata.p_order is not None:
-        connectivity = mesh.geometry.connectivity_big
-    else:
-        triangles = [[0, 1, 2]] if mesh.mesh_parameters["element_type"] == "triangle" else [[0, 1, 2], [0, 2, 3]]
-        connectivity = mesh.global_state.connectivity[:, triangles].reshape(-1, 3)
+    connectivity = mesh.geometry.connectivity_big
 
     n_rows = len(labels) // 2
     fig, axes = plt.subplots(n_rows, 2, squeeze=False, figsize=(12, 5 * n_rows), constrained_layout=True)

@@ -1,7 +1,7 @@
-import os
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import Delaunay
 from hdg_postprocess.core.mesh import assembly as assembly_ops
 from hdg_postprocess.core.mesh.locator import Exact2DMeshFunction
 
@@ -24,16 +24,25 @@ def _ensure_connectivity_big(mesh):
         create_connectivity_big(mesh)
 
 
+def local_element_triangles(mesh):
+    """Triangulate the reference nodes shared by every poloidal element."""
+    reference = mesh.metadata.reference_element
+    if reference is not None and "NodesCoord" in reference:
+        return Delaunay(reference["NodesCoord"]).simplices
+
+    element_type = mesh.mesh_parameters["element_type"]
+    base_path = Path(__file__).resolve().parents[2]
+    path = base_path / "data" / "triangulations_element" / f"{element_type}_P{mesh.metadata.p_order}.npy"
+    if path.is_file():
+        return np.load(path)
+    if element_type == "triangle":
+        return np.array([[0, 1, 2]])
+    return np.array([[0, 1, 2], [0, 2, 3]])
+
+
 def create_connectivity_big(mesh):
     _ensure_full_mesh(mesh)
-    base_path = Path(__file__).resolve().parents[2]
-    rel_path = f'data/triangulations_element/{mesh.mesh_parameters["element_type"]}_P{mesh.metadata.p_order}.npy'
-    path = (base_path / rel_path).resolve()
-    if not os.path.isfile(path):
-        raise KeyError(f"{path} splitting of each element is not defined yet")
-
-    triangle_indexes = np.load(path)
-    connectivity_big = mesh.global_state.connectivity[:, triangle_indexes]
+    connectivity_big = mesh.global_state.connectivity[:, local_element_triangles(mesh)]
     mesh.derived_geometry.connectivity_big = connectivity_big.reshape(connectivity_big.shape[0] * connectivity_big.shape[1], 3)
     mesh.metadata.flags.connectivity_big_initialized = True
 

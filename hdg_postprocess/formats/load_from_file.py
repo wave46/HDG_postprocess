@@ -56,4 +56,6 @@ def load_HDG_mesh_from_file(meshpath,meshname_base,n_partitions):
         mesh_data.raw_rest_mesh_data,
     )
     mesh.metadata.reference_element = mesh_data.reference_element
+    if mesh_data.reference_element is not None:
+        mesh.metadata.p_order = int(mesh_data.reference_element["degree"].item())
     return mesh

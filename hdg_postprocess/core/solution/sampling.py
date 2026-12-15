@@ -139,13 +139,7 @@ def _mesh_interpolator_signature(solution):
         return cached_signature
     if mesh.global_state.vertices is None:
         mesh.assembly.full()
-    reference_element = mesh.metadata.reference_element
-    if mesh.mesh_parameters["element_type"] == "triangle":
-        ref_coords = reference_element["NodesCoord"]
-    elif mesh.mesh_parameters["element_type"] == "quadrilateral":
-        ref_coords = reference_element["NodesCoord1d"]
-    else:
-        raise ValueError(f"Unsupported element type: {mesh.mesh_parameters['element_type']!r}")
+    ref_coords = _sample_reference_coordinates(mesh)
 
     def _digest(array):
         contiguous = np.ascontiguousarray(array)
@@ -166,29 +160,21 @@ def _mesh_interpolator_signature(solution):
 
 def _build_sample_interpolator(solution, glob_view):
     mesh = solution.mesh
-    if mesh.mesh_parameters["element_type"] == "triangle":
-        return SoledgeHDG2DInterpolator(
-            mesh.global_state.vertices,
-            np.ones_like(glob_view.solution.conservative[:, :, 0]),
-            mesh.global_state.connectivity,
-            mesh.derived_geometry.element_locator,
-            mesh.metadata.reference_element["NodesCoord"],
-            mesh.mesh_parameters["element_type"],
-            mesh.metadata.p_order,
-            limit=False,
-        )
-    if mesh.mesh_parameters["element_type"] == "quadrilateral":
-        return SoledgeHDG2DInterpolator(
-            mesh.global_state.vertices,
-            np.ones_like(glob_view.solution.conservative[:, :, 0]),
-            mesh.global_state.connectivity,
-            mesh.derived_geometry.element_locator,
-            mesh.metadata.reference_element["NodesCoord1d"],
-            mesh.mesh_parameters["element_type"],
-            mesh.metadata.p_order,
-            limit=False,
-        )
-    raise ValueError(f"Unsupported element type: {mesh.mesh_parameters['element_type']!r}")
+    return SoledgeHDG2DInterpolator(
+        mesh.global_state.vertices,
+        np.ones_like(glob_view.solution.conservative[:, :, 0]),
+        mesh.global_state.connectivity,
+        mesh.derived_geometry.element_locator,
+        _sample_reference_coordinates(mesh),
+        mesh.mesh_parameters["element_type"],
+        mesh.metadata.p_order,
+        limit=False,
+    )
+
+
+def _sample_reference_coordinates(mesh):
+    reference = mesh.metadata.reference_element
+    return reference.get("NodesCoord", reference.get("NodesCoord1d"))
 
 
 def _line_scalar_value(value):

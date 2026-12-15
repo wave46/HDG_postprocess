@@ -13,8 +13,9 @@ solution = load_solution("solution.h5")
 ```
 
 The reader automatically uses reference-element tables saved in the solution for
-Gauss-point analysis and interpolation. For older solutions that require a reference
-element, pass the matching `.mat` file to
+Gauss-point analysis and interpolation. It builds the plotting and sampling
+triangulation from the saved poloidal reference nodes. For older solutions that
+require a reference element, pass the matching `.mat` file to
 `configure_solution_setup(solution, reference_element=...)` before running the
 analysis. The same setup call can explicitly select a different reference element.
 
