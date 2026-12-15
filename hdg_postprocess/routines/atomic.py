@@ -58,6 +58,19 @@ def _plasma_neutral_reaction_source(solutions, sigma, n0, cons_idx):
     return _reaction_source(n0 * solutions[..., 0], n0 * _rhon_view(solutions, cons_idx), sigma)
 
 
+def _neutral_parallel_energy_gain(solutions, sigma, n0, energy_scale, cons_idx):
+    if b"Gamman" not in cons_idx:
+        return 0.0
+    momentum = solutions[..., cons_idx[b"Gamman"]]
+    density = _rhon_view(solutions, cons_idx)
+    momentum_squared_over_density = np.divide(
+        momentum**2, density, out=np.zeros_like(momentum, dtype=float), where=density > 0.0,
+    )
+    return (
+        0.5 * energy_scale * n0**2 * _rho_view(solutions, cons_idx) * momentum_squared_over_density * sigma
+    )
+
+
 def _electron_electron_reaction_source(solutions, sigma, n0, cons_idx):
     electron_density = n0 * _rho_view(solutions, cons_idx)
     return _reaction_source(electron_density, electron_density, sigma)
@@ -537,7 +550,8 @@ def calculate_ion_gain_due_to_iz_cons(solutions,iz_parameters,T0,n0,Mref,R_E,kb,
     """
     sigma_iz = calculate_iz_rate_cons(solutions,iz_parameters,T0,n0,Mref)
     ti = calculate_Ti_cons(solutions,T0,Mref,cons_idx)
-    return 1.5 * kb * _plasma_neutral_reaction_source(solutions, sigma_iz, n0, cons_idx) * R_E * ti
+    thermal_gain = 1.5 * kb * _plasma_neutral_reaction_source(solutions, sigma_iz, n0, cons_idx) * R_E * ti
+    return thermal_gain + _neutral_parallel_energy_gain(solutions, sigma_iz, n0, kb * T0 / Mref, cons_idx)
 
 def calculate_ion_sink_due_to_rec_cons(solutions,rec_parameters,T0,n0,Mref,E0):
     """
@@ -552,7 +566,8 @@ def calculate_ion_sink_due_to_cx_cons(solutions,cx_parameters,T0,n0,Mref,u0,mi,c
     """
     sigma_cx = calculate_cx_rate_cons(solutions,cx_parameters,T0,Mref)
     u = calculate_u_cons(solutions,u0,cons_idx)
-    return 0.5 * mi * _plasma_neutral_reaction_source(solutions, sigma_cx, n0, cons_idx) * u**2
+    ion_loss = 0.5 * mi * _plasma_neutral_reaction_source(solutions, sigma_cx, n0, cons_idx) * u**2
+    return ion_loss - _neutral_parallel_energy_gain(solutions, sigma_cx, n0, mi * u0**2, cons_idx)
 
 def calculate_ion_total_loss_cons(solutions,iz_parameters,rec_parameters,cx_parameters,T0,n0,Mref,R_E,kb,mi,E0,u0,cons_idx):
     """

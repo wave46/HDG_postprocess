@@ -10,6 +10,7 @@ from hdg_postprocess.core.solution.plasma_sources import (
     ionization_ion_energy_fraction,
 )
 from hdg_postprocess.formats import load_from_file
+from hdg_postprocess.routines import atomic as atomic_ops
 from hdg_postprocess.routines.atomic import (
     calculate_cx_rate_cons,
     calculate_Eiz_rate_cons,
@@ -41,6 +42,18 @@ def test_count_only_impurity_metadata_accepts_empty_mixture():
 
     with pytest.raises(ValueError, match="Incomplete impurity radiation metadata"):
         normalize_impurity_radiation_metadata({"n_impurities": 1})
+
+
+def test_ionization_and_charge_exchange_include_neutral_parallel_energy(monkeypatch):
+    monkeypatch.setattr(atomic_ops, "calculate_iz_rate_cons", lambda *args: np.array([3.0]))
+    monkeypatch.setattr(atomic_ops, "calculate_cx_rate_cons", lambda *args: np.array([5.0]))
+    # Stationary ions, with normalized neutral density 0.5 and velocity 0.5.
+    state = np.array([[2.0, 0.0, 3.0, 3.0, 0.5, 0.25]])
+    indices = {name: i for i, name in enumerate((b"rho", b"Gamma", b"nEi", b"nEe", b"rhon", b"Gamman"))}
+    gain = atomic_ops.calculate_ion_gain_due_to_iz_cons(state, {}, 2.0, 4.0, 1.0, 0.0, 2.0, indices)
+    sink = atomic_ops.calculate_ion_sink_due_to_cx_cons(state, {}, 2.0, 4.0, 1.0, 2.0, 1.0, indices)
+    np.testing.assert_allclose(gain, [24.0])
+    np.testing.assert_allclose(sink, [-40.0])
 
 
 def test_saved_impurity_cooling_uses_fit_tangents_and_rate_limits():
