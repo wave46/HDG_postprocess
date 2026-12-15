@@ -94,17 +94,38 @@ def summarize_diagnostics(solution, activation_tol=1.0e-12):
     return summary
 
 
-def neutral_diffusion_floor(solution):
+def neutral_diffusion_floor(solution, *, legacy_diffusion_key="diff_n"):
     """Return the adimensional neutral diffusion floor used by current and legacy solution files."""
     physics = solution.parameters["physics"]
-    if "diff_nn_min" in physics:
-        return _scalar(physics, "diff_nn_min")
-    if "diff_n" in physics:
-        return 10.0 * _scalar(physics, "diff_n")
+    for key in ("neutral_diffusion_floor", "diff_nn_min"):
+        if key in physics:
+            return _scalar(physics, key)
+    if legacy_diffusion_key in physics:
+        return 10.0 * _scalar(physics, legacy_diffusion_key)
     raise KeyError(
-        "Missing physics parameter 'diff_nn_min'. Legacy files must provide 'diff_n' so the "
-        "neutral diffusion floor can fall back to 10 * diff_n."
+        f"Neutral diffusion floor is missing. Set 'neutral_diffusion_floor' or provide "
+        f"'{legacy_diffusion_key}' to recover the legacy floor."
     )
+
+
+def saved_neutral_diffusion_parameters(solution):
+    """Build the postprocessor's diffusion bundle when the solution records both limits."""
+    physics = solution.parameters["physics"]
+    if "diff_nn" not in physics or not {"diff_nn_min", "neutral_diffusion_floor"}.intersection(physics):
+        return None
+
+    adim = solution.parameters["adimensionalization"]
+    scale = _scalar(adim, "length_scale") ** 2 / _scalar(adim, "time_scale")
+    floor = neutral_diffusion_floor(solution)
+    ceiling = _scalar(physics, "diff_nn")
+    params = make_neutral_diffusion_parameters()
+    params.update(
+        dnn_min=floor * scale,
+        dnn_max=ceiling * scale,
+        dnn_min_adim=floor,
+        dnn_max_adim=ceiling,
+    )
+    return params
 
 
 def compare_diagnostics_only_runs(off_path, diagnostics_path, atol=1.0e-12, rtol=1.0e-10, strict=False):
@@ -154,6 +175,8 @@ def recompute_neutral_flux_limiter_diagnostics(
     physics = solution.parameters["physics"]
     adim = solution.parameters["adimensionalization"]
     diff_nn_min = neutral_diffusion_floor(solution)
+    if neutral_diffusion_parameters is None:
+        neutral_diffusion_parameters = saved_neutral_diffusion_parameters(solution)
     neutral_diffusion_parameters = _prepare_neutral_diffusion_parameters(
         neutral_diffusion_parameters,
         adim,

@@ -128,10 +128,21 @@ def calculate_ionization_source(solution, which="simple"):
         )
 
 
+def ionization_ion_energy_fraction(solution):
+    """Read the solution's ionization energy fraction, with support for the legacy key."""
+    physics = solution.parameters["physics"]
+    value = physics.get("ionization_ion_energy_fraction", physics.get("R_E"))
+    if value is None:
+        raise ValueError(
+            "Set solution.parameters['physics']['ionization_ion_energy_fraction'] "
+            "to the value used for this legacy solution."
+        )
+    return float(np.asarray(value).item())
+
+
 def calculate_ion_gain_due_to_iz(solution, which="simple"):
     _require_atomic_key(solution, "iz", "Please, provide ionization atomic settings for the simulation")
-    if "R_E" not in solution.parameters["physics"].keys():
-        raise ValueError("Please, provide effective energy transfer from neutrals to ions R_E to self.parameters['physics']")
+    energy_fraction = ionization_ion_energy_fraction(solution)
     if which == "simple":
         prep_ops.ensure_simple_physical(solution)
         calculate_ion_gain_due_to_iz(solution, which="full")
@@ -144,7 +155,7 @@ def calculate_ion_gain_due_to_iz(solution, which="simple"):
             solution.parameters["adimensionalization"]["temperature_scale"],
             solution.parameters["adimensionalization"]["density_scale"],
             solution.parameters["physics"]["Mref"],
-            solution.parameters["physics"]["R_E"],
+            energy_fraction,
             solution.parameters["adimensionalization"]["charge_scale"],
             solution._cons_idx,
         )
@@ -156,7 +167,7 @@ def calculate_ion_gain_due_to_iz(solution, which="simple"):
             solution.parameters["adimensionalization"]["temperature_scale"],
             solution.parameters["adimensionalization"]["density_scale"],
             solution.parameters["physics"]["Mref"],
-            solution.parameters["physics"]["R_E"],
+            energy_fraction,
             solution.parameters["adimensionalization"]["charge_scale"],
             solution._cons_idx,
         )

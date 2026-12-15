@@ -38,8 +38,12 @@ class SolutionNeutrals:
     def recompute_limiter_diagnostics(self, *args, **kwargs):
         return neutral_limiter_ops.recompute_neutral_flux_limiter_diagnostics(self._solution, *args, **kwargs)
 
-    def limiter_diffusion_floor(self):
+    def diffusion_floor(self):
+        """Return the neutral diffusion floor in solver-normalized units."""
         return neutral_limiter_ops.neutral_diffusion_floor(self._solution)
+
+    def limiter_diffusion_floor(self):
+        return self.diffusion_floor()
 
     def wall_source_diagnostic(self, field="net_flux_density"):
         return neutral_wall_source_ops.neutral_wall_source_field(self._solution, field=field)

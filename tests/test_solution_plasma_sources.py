@@ -1,11 +1,27 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import scipy.io
 
 from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
+from hdg_postprocess.core.solution.plasma_sources import ionization_ion_energy_fraction
 from hdg_postprocess.formats import load_from_file
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def test_ionization_energy_fraction_prefers_saved_name_and_accepts_legacy_setting():
+    physics = {"ionization_ion_energy_fraction": np.array([0.0]), "R_E": 1.0}
+    solution = SimpleNamespace(parameters={"physics": physics})
+    assert ionization_ion_energy_fraction(solution) == 0.0
+    physics["ionization_ion_energy_fraction"] = 0.4
+    assert ionization_ion_energy_fraction(solution) == 0.4
+    del physics["ionization_ion_energy_fraction"]
+    assert ionization_ion_energy_fraction(solution) == 1.0
+    del physics["R_E"]
+    with pytest.raises(ValueError, match="ionization_ion_energy_fraction"):
+        ionization_ion_energy_fraction(solution)
 
 
 def test_count_only_impurity_metadata_accepts_empty_mixture():
@@ -79,3 +95,8 @@ def test_solution_plasma_sources_surface(manifest_path, baselines_dir):
     )
     assert sol.views.simple.sources.cooling_factor.shape[0] == baseline["mesh"]["nvertices_glob"]
     assert sol.views.glob.sources.cx_source.shape[0] == baseline["mesh"]["nelems_glob"]
+
+    legacy_gain = sol.views.gauss.sources.ion_gain_iz.copy()
+    assert np.any(legacy_gain != 0.0)
+    sol.parameters["physics"]["ionization_ion_energy_fraction"] = 0.25 * cfg["r_e_override"]
+    np.testing.assert_allclose(sol.sources.ion_gain_iz("gauss"), 0.25 * legacy_gain)

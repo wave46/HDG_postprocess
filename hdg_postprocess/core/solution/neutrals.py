@@ -4,10 +4,20 @@ from hdg_postprocess.routines.neutrals import (
     calculate_mfp_cons,
 )
 from hdg_postprocess.core.solution import preparation as prep_ops
+from hdg_postprocess.core.solution.neutral_flux_limiter import saved_neutral_diffusion_parameters
+
+
+def neutral_diffusion_parameters(solution):
+    params = solution.additional_parameters.neutral_diffusion
+    if params is None:
+        params = saved_neutral_diffusion_parameters(solution)
+    if params is None:
+        raise ValueError("Please, provide neutral diffusion settings for the simulation")
+    return params
 
 
 def calculate_dnn(solution, which="simple"):
-    _ensure_neutral_settings(solution)
+    params = _ensure_neutral_settings(solution)
     if which == "simple":
         prep_ops.ensure_simple_physical(solution)
         calculate_dnn(solution, which="full")
@@ -16,7 +26,7 @@ def calculate_dnn(solution, which="simple"):
         prep_ops.ensure_full_solution(solution)
         solution.views.glob.derived.dnn = calculate_dnn_cons(
             solution.views.glob.solution.conservative,
-            solution.additional_parameters.neutral_diffusion,
+            params,
             solution.additional_parameters.atomic,
             solution._e,
             solution.parameters["adimensionalization"]["mass_scale"],
@@ -29,7 +39,7 @@ def calculate_dnn(solution, which="simple"):
 
 
 def calculate_dnn_with_nn_collision(solution, which="simple"):
-    _ensure_neutral_settings(solution)
+    params = _ensure_neutral_settings(solution)
     if which == "simple":
         prep_ops.ensure_simple_physical(solution)
         calculate_dnn_with_nn_collision(solution, which="full")
@@ -40,7 +50,7 @@ def calculate_dnn_with_nn_collision(solution, which="simple"):
         prep_ops.ensure_full_solution(solution)
         solution.views.glob.derived.dnn_with_nn_collision = calculate_dnn_with_nn_collision_cons(
             solution.views.glob.solution.conservative,
-            solution.additional_parameters.neutral_diffusion,
+            params,
             solution.additional_parameters.atomic,
             solution._e,
             solution.parameters["adimensionalization"]["mass_scale"],
@@ -53,7 +63,7 @@ def calculate_dnn_with_nn_collision(solution, which="simple"):
 
 
 def calculate_mfp(solution, which="simple"):
-    _ensure_neutral_settings(solution)
+    params = _ensure_neutral_settings(solution)
     if which == "simple":
         prep_ops.ensure_simple_physical(solution)
         calculate_mfp(solution, which="full")
@@ -65,7 +75,7 @@ def calculate_mfp(solution, which="simple"):
             calculate_dnn(solution, "full")
         solution.views.glob.derived.mfp = calculate_mfp_cons(
             solution.views.glob.solution.conservative,
-            solution.additional_parameters.neutral_diffusion,
+            params,
             solution.additional_parameters.atomic,
             solution._e,
             solution.parameters["adimensionalization"]["mass_scale"],
@@ -80,9 +90,9 @@ def calculate_mfp(solution, which="simple"):
 def _ensure_neutral_settings(solution):
     if solution.additional_parameters.atomic is None:
         raise ValueError("Please, provide atomic settings for the simulation")
-    if solution.additional_parameters.neutral_diffusion is None:
-        raise ValueError("Please, provide neutral diffusion settings for the simulation")
+    params = neutral_diffusion_parameters(solution)
     if "iz" not in solution.additional_parameters.atomic.keys():
         raise ValueError("Please, provide ionization atomic settings for the simulation")
     if "cx" not in solution.additional_parameters.atomic.keys():
         raise ValueError("Please, provide ionization atomic settings for the simulation")
+    return params

@@ -5,6 +5,8 @@ from hdg_postprocess.routines.plasma import *
 from hdg_postprocess.routines.tools import double_softplus, softplus
 from hdg_postprocess.core.solution import preparation as prep_ops
 from hdg_postprocess.core.solution.heat_flux import parallel_heat_flux
+from hdg_postprocess.core.solution.neutral_flux_limiter import neutral_diffusion_floor
+from hdg_postprocess.core.solution.neutrals import neutral_diffusion_parameters
 
 
 _GEOMETRY_CORE_VARIABLES = ("r", "z", "psi", "dl", "ds")
@@ -476,9 +478,8 @@ def _neutral_dnn_adim(solution, boundary_solution):
 
 def _neutral_diffusion_floor_adim(solution):
     physics = solution.parameters["physics"]
-    if "diff_nn_min" in physics:
-        return _parameter_scalar(physics, "diff_nn_min", 0.0)
-    return 10.0 * _boundary_diffusion_adim(solution, "diff_n")
+    key = "ME_diff_n" if "ME_diff_n" in physics else "diff_n"
+    return neutral_diffusion_floor(solution, legacy_diffusion_key=key)
 
 
 def _neutral_limiter_active(solution):
@@ -799,7 +800,7 @@ def _calculate_neutral_flux(solution, boundary_solution):
     return calculate_neutral_perp_flux_wall_cons(
         boundary_solution,
         boundary_gauss.gradient.conservative,
-        solution.additional_parameters.neutral_diffusion,
+        neutral_diffusion_parameters(solution),
         solution.additional_parameters.atomic,
         boundary_gauss.equilibrium.magnetic_field[:, :, 0],
         boundary_gauss.equilibrium.magnetic_field[:, :, 1],

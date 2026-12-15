@@ -6,6 +6,8 @@ from hdg_postprocess.routines.plasma import *  # noqa: F403
 from hdg_postprocess.core.solution import batched_sampling as batched_sampling_ops
 from hdg_postprocess.core.solution import preparation as prep_ops
 from hdg_postprocess.core.solution.heat_flux import parallel_heat_flux
+from hdg_postprocess.core.solution.neutrals import neutral_diffusion_parameters
+from hdg_postprocess.core.solution.plasma_sources import ionization_ion_energy_fraction
 
 
 def _atomic_settings(solution):
@@ -188,7 +190,7 @@ def dnn(solution, r, z):
         return 0
     return calculate_dnn_cons(
         state,
-        solution.additional_parameters.neutral_diffusion,
+        neutral_diffusion_parameters(solution),
         atomic,
         solution._e,
         solution.parameters["adimensionalization"]["mass_scale"],
@@ -242,7 +244,7 @@ def mfp_nn(solution, r, z):
         return 0
     return calculate_mfp_cons(
         state,
-        solution.additional_parameters.neutral_diffusion,
+        neutral_diffusion_parameters(solution),
         atomic,
         solution._e,
         solution.parameters["adimensionalization"]["mass_scale"],
@@ -565,7 +567,7 @@ def Q_i_gain_iz(solution, r, z):
         solution.parameters["adimensionalization"]["temperature_scale"],
         solution.parameters["adimensionalization"]["density_scale"],
         solution.parameters["physics"]["Mref"],
-        solution.parameters["physics"]["R_E"],
+        ionization_ion_energy_fraction(solution),
         solution.parameters["adimensionalization"]["charge_scale"],
         solution._cons_idx,
     )
@@ -617,7 +619,7 @@ def Q_i_loss_tot(solution, r, z):
         solution.parameters["adimensionalization"]["temperature_scale"],
         solution.parameters["adimensionalization"]["density_scale"],
         solution.parameters["physics"]["Mref"],
-        solution.parameters["physics"]["R_E"],
+        ionization_ion_energy_fraction(solution),
         solution.parameters["adimensionalization"]["charge_scale"],
         solution.parameters["adimensionalization"]["mass_scale"],
         solution.parameters["adimensionalization"]["speed_scale"] ** 2
@@ -642,7 +644,7 @@ def Q_loss_tot(solution, r, z):
         solution.parameters["adimensionalization"]["temperature_scale"],
         solution.parameters["adimensionalization"]["density_scale"],
         solution.parameters["physics"]["Mref"],
-        solution.parameters["physics"]["R_E"],
+        ionization_ion_energy_fraction(solution),
         solution.parameters["adimensionalization"]["charge_scale"],
         solution.parameters["adimensionalization"]["mass_scale"],
         solution.parameters["adimensionalization"]["speed_scale"] ** 2
