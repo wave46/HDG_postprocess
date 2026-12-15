@@ -22,32 +22,25 @@ def calculate_ohmic_source(solution, which="simple"):
         )
     elif which == "full":
         prep_ops.ensure_full_solution(solution)
-        glob_view = solution.views.glob
-        solution.views.glob.sources.ohmic_source = calculate_ohmic_source_cons(
-            glob_view.solution.conservative,
-            glob_view.equilibrium.jtor,
-            solution.parameters["physics"]["Mref"],
-            solution.parameters["adimensionalization"]["mass_scale"],
-            solution.parameters["adimensionalization"]["density_scale"],
-            solution.parameters["adimensionalization"]["length_scale"],
-            solution.parameters["adimensionalization"]["time_scale"],
-            solution.parameters["physics"]["ohmic_coeff"],
-            solution.parameters["physics"]["Zeff"],
-        )
+        _calculate_ohmic_view(solution, solution.views.glob)
     elif which == "gauss":
         prep_ops.ensure_gauss_solution(solution)
-        gauss_view = solution.views.gauss
-        gauss_view.sources.ohmic_source = calculate_ohmic_source_cons(
-            gauss_view.solution.conservative,
-            gauss_view.equilibrium.jtor,
-            solution.parameters["physics"]["Mref"],
-            solution.parameters["adimensionalization"]["mass_scale"],
-            solution.parameters["adimensionalization"]["density_scale"],
-            solution.parameters["adimensionalization"]["length_scale"],
-            solution.parameters["adimensionalization"]["time_scale"],
-            solution.parameters["physics"]["ohmic_coeff"],
-            solution.parameters["physics"]["Zeff"],
-        )
+        _calculate_ohmic_view(solution, solution.views.gauss)
+
+
+def _calculate_ohmic_view(solution, view):
+    state = view.solution.conservative
+    jtor = view.equilibrium.jtor
+    if jtor is None:
+        view.sources.ohmic_source = np.zeros_like(state[..., 0])
+        return
+
+    physics = solution.parameters["physics"]
+    adim = solution.parameters["adimensionalization"]
+    view.sources.ohmic_source = calculate_ohmic_source_cons(
+        state, jtor, physics["Mref"], adim["mass_scale"], adim["density_scale"],
+        adim["length_scale"], adim["time_scale"], physics["ohmic_coeff"], physics["Zeff"],
+    )
 
 
 def calculate_ionization_rate(solution, which="simple"):

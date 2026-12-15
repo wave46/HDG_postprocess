@@ -55,8 +55,9 @@ def calculate_dnn(ti,te,ne,dnn_params,atomic_parameters,kb,mD):
     if dnn_params['const']:
         return dnn_params['dnn_max'] * np.ones_like(ti)
 
+    cx_parameters = atomic_parameters['cx']
+    sigma_cx = calculate_cx_rate(ti if "alpha_adim" in cx_parameters else te, cx_parameters)
     ti = _apply_ti_floor(ti, dnn_params)
-    sigma_cx = calculate_cx_rate(te,atomic_parameters['cx'])
     sigma_iz = calculate_iz_rate(te,ne,atomic_parameters['iz'])
     dnn = kb * ti / mD / ne / (sigma_cx + sigma_iz)
     return _apply_dnn_limits(dnn, dnn_params)

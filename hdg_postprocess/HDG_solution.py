@@ -1,5 +1,6 @@
 import numpy as np
 
+from hdg_postprocess.routines.atomic import saved_hydrogen_atomic_parameters
 from hdg_postprocess.api.solution import (
     AtomicRateState,
     InterpolatorState,
@@ -218,6 +219,7 @@ class HDGsolution:
         self._init_flags()
         self._init_variable_indices()
         self._init_charge_scale()
+        self._parameter_state.set_atomic(saved_hydrogen_atomic_parameters(self.parameters))
         self._normalize_external_heating_inputs()
 
     def _init_state_containers(self):

@@ -130,6 +130,13 @@ evaluates the local radiated power density in W/m³. The last axis follows the o
 of the saved impurity entries. For a legacy solution with only a single impurity
 and no saved fit, use `configure_solution_setup(...)` with its known cooling model.
 
+Solutions from the AMJUEL and expanded charge-exchange build also record the
+hydrogen fits used for ionization, recombination, and charge exchange. The
+postprocessor uses those fits when opening the solution, including for neutral
+diffusion and wall diagnostics. Pass `radiation_model` and `atomic_data_dir` to
+`configure_solution_setup(...)` to supply a bundle for an older solution or to
+deliberately use different hydrogen rates in the analysis.
+
 ## Related docs
 
 - [Solution Quickstart](solution_quickstart.md)

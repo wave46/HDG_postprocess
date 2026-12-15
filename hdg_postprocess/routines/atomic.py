@@ -31,9 +31,11 @@ def _te_from_total_energy(solutions, T0, Mref):
     )
 
 
-def _masked_te_ne_from_internal_energy(solutions, T0, n0, Mref, tol, energy_idx=3):
-    te = np.full_like(solutions[:, 0], 1e-10)
-    ne = np.full_like(solutions[:, 0], n0 * 1e-20)
+def _masked_te_ne_from_internal_energy(
+    solutions, T0, n0, Mref, tol, energy_idx=3, *, te_fallback=1e-10, ne_fallback=None
+):
+    te = np.full_like(solutions[:, 0], te_fallback)
+    ne = np.full_like(solutions[:, 0], n0 * 1e-20 if ne_fallback is None else ne_fallback)
     good_idx = (solutions[:, 0] > tol) & (solutions[:, energy_idx] > tol)
     te[good_idx] = _te_from_internal_energy(solutions[good_idx], T0, Mref, energy_idx)
     ne[good_idx] = n0 * solutions[good_idx, 0]
@@ -212,10 +214,88 @@ def eirene_fit(M,params,te_min,te_max,ne_min, ne_max):
     result = np.exp(result)/1e6
     return result
 
+
+def saved_hydrogen_atomic_parameters(parameters):
+    """Convert the solver's saved log-polynomial model to the atomic-parameter bundle."""
+    rates = parameters["physics"].get("hydrogen_rates")
+    if rates is None or np.asarray(rates["schema_version"]).item() != 1:
+        return None
+
+    scales = parameters["adimensionalization"]
+    temperature_scale = scales["temperature_scale"]
+    density_scale = scales["density_scale"]
+    rate_scale = density_scale * scales["time_scale"]
+    energy_rate_scale = (
+        rate_scale * scales["charge_scale"] / scales["mass_scale"]
+        * (scales["time_scale"] / scales["length_scale"]) ** 2
+    )
+    electron_fit = {
+        "temperature_scale": temperature_scale,
+        "density_scale": density_scale,
+        "temperature_limits_adim": rates["electron_temperature_limits_adim"],
+        "density_limits_adim": rates["density_limits_adim"],
+        "temperature_floor_adim": np.asarray(rates["electron_temperature_fallback_adim"]).item(),
+        "density_floor_adim": np.asarray(rates["density_fallback_adim"]).item(),
+        "state_tolerance_adim": np.asarray(rates["state_tolerance_adim"]).item(),
+    }
+    atomic = {
+        key: {**electron_fit, "alpha_adim": np.asarray(rates[name]).T, "rate_scale": scale}
+        for key, name, scale in (
+            ("iz", "ionization_coefficients_adim", rate_scale),
+            ("rec", "recombination_coefficients_adim", rate_scale),
+            ("Eiz", "ionization_energy_coefficients_adim", energy_rate_scale),
+            ("Erec", "recombination_energy_coefficients_adim", energy_rate_scale),
+        )
+    }
+    atomic["rec"]["recombination_energy_ev"] = np.asarray(rates["recombination_energy_ev"]).item()
+    atomic["cx"] = {
+        "alpha_adim": rates["charge_exchange_coefficients_adim"],
+        "temperature_scale": temperature_scale,
+        "temperature_limits_adim": rates["ion_temperature_limits_adim"],
+        "temperature_floor_adim": np.asarray(rates["ion_temperature_floor_adim"]).item(),
+        "rate_scale": rate_scale,
+    }
+    return atomic
+
+
+def _saved_atomic_rate(temperature, params, density=None):
+    temperature = np.asarray(temperature) / params["temperature_scale"]
+    if density is None:
+        temperature = np.maximum(temperature, params["temperature_floor_adim"])
+    fit_temperature = np.clip(temperature, *params["temperature_limits_adim"])
+    log_fit_temperature = np.log(fit_temperature)
+    delta = np.log(temperature) - log_fit_temperature
+    alpha = params["alpha_adim"]
+    if density is None:
+        log_rate = eirene_fit_1D_log(fit_temperature, alpha) + d_eirene_fit_1D_dte(fit_temperature, alpha) * delta
+        if np.any(log_rate > 6.0 * np.log(10.0)):
+            raise ValueError("Saved HDG charge-exchange fit exceeded its valid rate range.")
+    else:
+        log_fit_density = np.log(np.clip(np.asarray(density) / params["density_scale"], *params["density_limits_adim"]))
+        log_fit_temperature, log_fit_density = np.broadcast_arrays(log_fit_temperature, log_fit_density)
+        log_rate = np.polynomial.polynomial.polyval2d(log_fit_temperature, log_fit_density, alpha)
+        derivative = np.polynomial.polynomial.polyder(alpha, axis=0)
+        log_rate += np.polynomial.polynomial.polyval2d(log_fit_temperature, log_fit_density, derivative) * delta
+    log_rate = np.where(log_rate >= -100.0, log_rate, -np.inf)
+    return np.exp(log_rate) / (1e6 * params["rate_scale"])
+
+
+def _saved_electron_rate_cons(solutions, params, Mref):
+    solutions, shape = _flatten_solution_nodes(solutions)
+    te, ne = _masked_te_ne_from_internal_energy(
+        solutions, params["temperature_scale"], params["density_scale"], Mref, params["state_tolerance_adim"],
+        te_fallback=params["temperature_floor_adim"] * params["temperature_scale"],
+        ne_fallback=params["density_floor_adim"] * params["density_scale"],
+    )
+    return _reshape_node_values(_saved_atomic_rate(te, params, density=ne), shape)
+
+
 def calculate_iz_rate(te,ne,iz_parameters):
     """
     calculates iz rate for given te,ne
     """
+    if "alpha_adim" in iz_parameters:
+        return _saved_atomic_rate(te, iz_parameters, density=ne)
     database = iz_parameters['database']
     
     if database == "AMJUEL 2.1.5JH":
@@ -233,6 +313,8 @@ def calculate_rec_rate(te,ne,parameters):
     """
     calculates rec rate for given te,ne
     """
+    if "alpha_adim" in parameters:
+        return _saved_atomic_rate(te, parameters, density=ne)
     database = parameters['database']
     
     if (database == "AMJUEL 2.1.8JH") or (database == "AMJUEL 2.1.8a"):
@@ -250,6 +332,8 @@ def calculate_rec_rate_cons(solutions,parameters,T0,n0,Mref,tol=1e-20):
     """
     calculates iz rate for given te,ne
     """
+    if "alpha_adim" in parameters:
+        return _saved_electron_rate_cons(solutions, parameters, Mref)
     database = parameters['database']
     
     solutions, shape = _flatten_solution_nodes(solutions)
@@ -273,6 +357,8 @@ def calculate_cx_rate(te,parameters):
     """
     calculates cx rate for given te,ne
     """
+    if "alpha_adim" in parameters:
+        return _saved_atomic_rate(te, parameters)
     database = parameters['database']
     
     if database == "OpenADAS expanded":
@@ -287,6 +373,10 @@ def calculate_cx_rate_cons(solutions,parameters,T0,Mref,tol=1e-20):
     """
     calculates cx rate for given te,ne
     """
+    if "alpha_adim" in parameters:
+        solutions, shape = _flatten_solution_nodes(solutions)
+        ti = _te_from_total_energy(solutions, T0, Mref)
+        return _reshape_node_values(_saved_atomic_rate(ti, parameters), shape)
     database = parameters['database']
     alpha = parameters['alpha']
     te_min = parameters['te_min']
@@ -304,6 +394,8 @@ def calculate_iz_rate_cons(solutions,iz_parameters,T0,n0,Mref,tol=1e-20):
     """
     calculates iz rate for given te,ne
     """
+    if "alpha_adim" in iz_parameters:
+        return _saved_electron_rate_cons(solutions, iz_parameters, Mref)
     database = iz_parameters['database']
     alpha = iz_parameters['alpha']
     te_min = iz_parameters['te_min']
@@ -323,6 +415,8 @@ def calculate_Eiz_rate_cons(solutions,Eiz_parameters,T0,n0,Mref,tol=1e-20):
     """
     calculates Eiz rate for given te,ne
     """
+    if "alpha_adim" in Eiz_parameters:
+        return _saved_electron_rate_cons(solutions, Eiz_parameters, Mref)
     database = Eiz_parameters['database']
     alpha = Eiz_parameters['alpha']
     te_min = Eiz_parameters['te_min']
@@ -404,6 +498,8 @@ def calculate_Erec_rate_cons(solutions,Erec_parameters,T0,n0,Mref,tol=1e-20):
     """
     calculates Erec rate for given te,ne
     """
+    if "alpha_adim" in Erec_parameters:
+        return _saved_electron_rate_cons(solutions, Erec_parameters, Mref)
     database = Erec_parameters['database']
     alpha = Erec_parameters['alpha']
     te_min = Erec_parameters['te_min']
@@ -513,7 +609,9 @@ def calculate_electron_gain_due_to_rec_cons(solutions,rec_parameters,T0,n0,Mref,
     calculates electron gains due to recombination for given conservative solutions
     """
     sigma_rec = calculate_rec_rate_cons(solutions,rec_parameters,T0,n0,Mref)
-    return 13.6 * kb * _electron_electron_reaction_source(solutions, sigma_rec, n0, cons_idx)
+    return rec_parameters.get("recombination_energy_ev", 13.6) * kb * _electron_electron_reaction_source(
+        solutions, sigma_rec, n0, cons_idx
+    )
 
 def calculate_electron_total_loss_cons(solutions,Eiz_parameters,Erec_parameters,rec_parameters,T0,n0,Mref,kb,cons_idx):
     """
