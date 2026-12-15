@@ -32,3 +32,4 @@ class NormalizedMeshData:
     mesh_parameters: Dict
     n_partitions: int
     raw_rest_mesh_data: Optional[List[Dict[str, np.ndarray]]] = None
+    reference_element: Optional[Dict[str, np.ndarray]] = None

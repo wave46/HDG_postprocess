@@ -54,4 +54,5 @@ def load_HDG_mesh_from_file(meshpath,meshname_base,n_partitions):
         mesh_data.n_partitions,
         mesh_data.raw_rest_mesh_data,
     )
+    mesh.metadata.reference_element = mesh_data.reference_element
     return mesh

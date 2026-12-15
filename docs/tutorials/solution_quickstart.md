@@ -4,7 +4,21 @@ This quickstart shows the preferred modern way to load and inspect an `HDGsoluti
 
 ## Load a solution
 
-For new code, prefer the convenience loader:
+For a single solution file with an embedded mesh, pass its path.
+
+```python
+from hdg_postprocess.api import load_solution
+
+solution = load_solution("solution.h5")
+```
+
+The reader automatically uses reference-element tables saved in the solution for
+Gauss-point analysis and interpolation. For older solutions that require a reference
+element, pass the matching `.mat` file to
+`configure_solution_setup(solution, reference_element=...)` before running the
+analysis. The same setup call can explicitly select a different reference element.
+
+The directory-and-basename form also accepts external meshes and partitioned saves.
 
 ```python
 from hdg_postprocess.api import load_solution
