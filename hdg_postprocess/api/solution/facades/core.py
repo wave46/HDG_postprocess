@@ -206,6 +206,10 @@ class SolutionAnalysis:
     def power_balance(self):
         return analysis_ops.calculate_power_balance(self._solution)
 
+    def saved_balance(self):
+        """Return the solver's balance diagnostics from a single solution file, or None."""
+        return self._solution.metadata.saved_balance
+
     def volumetric_sources(self):
         return analysis_ops.calculate_volumetric_sources(self._solution)
 

@@ -111,6 +111,32 @@ This helper:
 
 These auxiliary files are available on request when you need to run the full demos, baseline regeneration, or benchmark workflows. The core package structure does not assume they are public repository contents.
 
+## Saved physics settings
+
+Ionization energy calculations use the solution's `ionization_ion_energy_fraction`.
+For an older solution without this field, set
+`solution.parameters["physics"]["ionization_ion_energy_fraction"]` to the known run
+value before calculating sources or power balance. The legacy `R_E` key is also accepted.
+
+Use `solution.neutrals.diffusion_floor()` to inspect the saved neutral diffusion
+floor in solver-normalized units. When the solution records both diffusion
+limits, neutral field and profile calculations use them automatically.
+`configure_solution_setup(solution, neutral_diffusion=True)` also uses the saved
+limits when available. Supply an explicit neutral-diffusion bundle for older
+solutions or to choose different limits for analysis.
+
+For a 2D solution with saved impurity fits, `solution.sources.impurity_radiation("gauss")`
+evaluates the local radiated power density in W/m³. The last axis follows the order
+of the saved impurity entries. For a legacy solution with only a single impurity
+and no saved fit, use `configure_solution_setup(...)` with its known cooling model.
+
+Solutions from the AMJUEL and expanded charge-exchange build also record the
+hydrogen fits used for ionization, recombination, and charge exchange. The
+postprocessor uses those fits when opening the solution, including for neutral
+diffusion and wall diagnostics. Pass `radiation_model` and `atomic_data_dir` to
+`configure_solution_setup(...)` to supply a bundle for an older solution or to
+deliberately use different hydrogen rates in the analysis.
+
 ## Related docs
 
 - [Solution Quickstart](solution_quickstart.md)

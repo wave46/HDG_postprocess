@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Optional
 
 
 @dataclass
@@ -127,6 +128,7 @@ class SolutionMetadataState:
     indices: SolutionIndexState = field(default_factory=SolutionIndexState)
     constants: PhysicalConstantState = field(default_factory=PhysicalConstantState)
     cache: SolutionCacheState = field(default_factory=SolutionCacheState)
+    saved_balance: Optional[dict] = None
 
 
 @dataclass

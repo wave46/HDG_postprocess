@@ -189,7 +189,10 @@ def calculate_in_gauss_points(solution):
     gauss_view.equilibrium.magnetic_field_unit = np.einsum(
         "ij,kjh->kih", solution.mesh.metadata.reference_element["N"], glob_view.equilibrium.magnetic_field_unit
     )
-    gauss_view.equilibrium.jtor = np.einsum("ij,kj->ki", solution.mesh.metadata.reference_element["N"], glob_view.equilibrium.jtor)
+    if glob_view.equilibrium.jtor is not None:
+        gauss_view.equilibrium.jtor = np.einsum(
+            "ij,kj->ki", solution.mesh.metadata.reference_element["N"], glob_view.equilibrium.jtor
+        )
     gauss_view.equilibrium.poloidal_flux = np.einsum("ij,kj->ki", solution.mesh.metadata.reference_element["N"], glob_view.equilibrium.poloidal_flux)
 
     if "external_heating" in solution.parameters["physics"]:

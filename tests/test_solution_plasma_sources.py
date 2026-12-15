@@ -1,11 +1,37 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import scipy.io
 
 from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
+from hdg_postprocess.core.solution.plasma_sources import (
+    _impurity_cooling_factors_for_solution,
+    ionization_ion_energy_fraction,
+)
 from hdg_postprocess.formats import load_from_file
+from hdg_postprocess.routines import atomic as atomic_ops
+from hdg_postprocess.routines.atomic import (
+    calculate_cx_rate_cons,
+    calculate_Eiz_rate_cons,
+    calculate_iz_rate_cons,
+    saved_hydrogen_atomic_parameters,
+)
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def test_ionization_energy_fraction_prefers_saved_name_and_accepts_legacy_setting():
+    physics = {"ionization_ion_energy_fraction": np.array([0.0]), "R_E": 1.0}
+    solution = SimpleNamespace(parameters={"physics": physics})
+    assert ionization_ion_energy_fraction(solution) == 0.0
+    physics["ionization_ion_energy_fraction"] = 0.4
+    assert ionization_ion_energy_fraction(solution) == 0.4
+    del physics["ionization_ion_energy_fraction"]
+    assert ionization_ion_energy_fraction(solution) == 1.0
+    del physics["R_E"]
+    with pytest.raises(ValueError, match="ionization_ion_energy_fraction"):
+        ionization_ion_energy_fraction(solution)
 
 
 def test_count_only_impurity_metadata_accepts_empty_mixture():
@@ -16,6 +42,82 @@ def test_count_only_impurity_metadata_accepts_empty_mixture():
 
     with pytest.raises(ValueError, match="Incomplete impurity radiation metadata"):
         normalize_impurity_radiation_metadata({"n_impurities": 1})
+
+
+def test_ionization_and_charge_exchange_include_neutral_parallel_energy(monkeypatch):
+    monkeypatch.setattr(atomic_ops, "calculate_iz_rate_cons", lambda *args: np.array([3.0]))
+    monkeypatch.setattr(atomic_ops, "calculate_cx_rate_cons", lambda *args: np.array([5.0]))
+    # Stationary ions, with normalized neutral density 0.5 and velocity 0.5.
+    state = np.array([[2.0, 0.0, 3.0, 3.0, 0.5, 0.25]])
+    indices = {name: i for i, name in enumerate((b"rho", b"Gamma", b"nEi", b"nEe", b"rhon", b"Gamman"))}
+    gain = atomic_ops.calculate_ion_gain_due_to_iz_cons(state, {}, 2.0, 4.0, 1.0, 0.0, 2.0, indices)
+    sink = atomic_ops.calculate_ion_sink_due_to_cx_cons(state, {}, 2.0, 4.0, 1.0, 2.0, 1.0, indices)
+    np.testing.assert_allclose(gain, [24.0])
+    np.testing.assert_allclose(sink, [-40.0])
+
+
+def test_saved_impurity_cooling_uses_fit_tangents_and_rate_limits():
+    coefficients = np.zeros((17, 2))
+    coefficients[2, 0] = 1.0
+    coefficients[0, 1] = -21.0
+    physics = {
+        "Mref": 1.0,
+        "n_impurities": 2,
+        "impurity_names": ["N", "W"],
+        "impurity_concentrations": [1e-3, 1e-4],
+        "impurity_cooling_coefficients_adim": coefficients,
+        "impurity_cooling_temperature_limits_adim": np.exp([1.0, 2.0]),
+        "impurity_cooling_log_rate_limits_adim": [-20.0, 10.0],
+    }
+    solution = SimpleNamespace(parameters={"physics": physics, "adimensionalization": {}})
+    conservative = np.zeros((6, 4))
+    conservative[:, 0] = 1.0
+    conservative[:5, 3] = 1.5 * np.exp([0.0, 1.0, 1.5, 2.0, 3.0])
+
+    cooling = _impurity_cooling_factors_for_solution(solution, conservative)
+    np.testing.assert_allclose(cooling[:5, 0], np.exp([-1.0, 1.0, 2.25, 4.0, 8.0]) / 1e6)
+    np.testing.assert_array_equal(cooling[:, 1], 0.0)
+    np.testing.assert_array_equal(cooling[-1], 0.0)
+
+    physics["impurity_cooling_log_rate_limits_adim"] = [-20.0, 2.0]
+    with pytest.raises(ValueError, match="Impurity cooling fit 1 exceeded"):
+        _impurity_cooling_factors_for_solution(solution, conservative)
+
+
+def test_saved_hydrogen_rates_use_the_solver_axes_and_scales():
+    # Fortran writes the density exponent axis first in HDF5.
+    coefficients = np.array([[0.0, 1.0], [2.0, 0.0]])
+    rates = {
+        "schema_version": np.array([1]),
+        "electron_temperature_limits_adim": [1.0, 2.0],
+        "ion_temperature_limits_adim": [1.0, 2.0],
+        "density_limits_adim": [1.0, 2.0],
+        "electron_temperature_fallback_adim": 0.5,
+        "ion_temperature_floor_adim": 0.25,
+        "density_fallback_adim": 0.1,
+        "state_tolerance_adim": 1e-20,
+        "ionization_coefficients_adim": coefficients,
+        "recombination_coefficients_adim": coefficients,
+        "ionization_energy_coefficients_adim": coefficients,
+        "recombination_energy_coefficients_adim": coefficients,
+        "charge_exchange_coefficients_adim": np.array([0.0, 1.0]),
+        "recombination_energy_ev": 13.6,
+    }
+    scales = {
+        "temperature_scale": 5.0,
+        "density_scale": 4.0,
+        "time_scale": 2.0,
+        "mass_scale": 3.0,
+        "charge_scale": 6.0,
+        "length_scale": 4.0,
+    }
+    atomic = saved_hydrogen_atomic_parameters({"physics": {"hydrogen_rates": rates}, "adimensionalization": scales})
+    # Te = 3 and density = 4 in solver units. Extrapolate in Te and clamp density at 2.
+    # Ti = 1.5, independent of the electron temperature.
+    state = np.array([[4.0, 0.0, 9.0, 18.0]])
+    np.testing.assert_allclose(calculate_iz_rate_cons(state, atomic["iz"], 5.0, 4.0, 1.0), [12 / 8e6])
+    np.testing.assert_allclose(calculate_Eiz_rate_cons(state, atomic["Eiz"], 5.0, 4.0, 1.0), [12 / 4e6])
+    np.testing.assert_allclose(calculate_cx_rate_cons(state, atomic["cx"], 5.0, 1.0), [1.5 / 8e6])
 
 
 def _load_reference_element(path):
@@ -79,3 +181,8 @@ def test_solution_plasma_sources_surface(manifest_path, baselines_dir):
     )
     assert sol.views.simple.sources.cooling_factor.shape[0] == baseline["mesh"]["nvertices_glob"]
     assert sol.views.glob.sources.cx_source.shape[0] == baseline["mesh"]["nelems_glob"]
+
+    legacy_gain = sol.views.gauss.sources.ion_gain_iz.copy()
+    assert np.any(legacy_gain != 0.0)
+    sol.parameters["physics"]["ionization_ion_energy_fraction"] = 0.25 * cfg["r_e_override"]
+    np.testing.assert_allclose(sol.sources.ion_gain_iz("gauss"), 0.25 * legacy_gain)

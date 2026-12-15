@@ -28,6 +28,7 @@ def load_HDG_solution_from_file(solpath,solname_base,meshpath=None,meshname_base
         raw_transport_1d=solution_data.raw_transport_1d,
         raw_neutral_flux_limiter_diagnostics=solution_data.raw_neutral_flux_limiter_diagnostics,
         raw_neutral_wall_source_diagnostics=solution_data.raw_neutral_wall_source_diagnostics,
+        saved_balance=solution_data.saved_balance,
     )
     
     return sol
@@ -54,4 +55,7 @@ def load_HDG_mesh_from_file(meshpath,meshname_base,n_partitions):
         mesh_data.n_partitions,
         mesh_data.raw_rest_mesh_data,
     )
+    mesh.metadata.reference_element = mesh_data.reference_element
+    if mesh_data.reference_element is not None:
+        mesh.metadata.p_order = int(mesh_data.reference_element["degree"].item())
     return mesh

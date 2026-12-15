@@ -18,6 +18,7 @@ class NormalizedSolutionData:
     n_partitions: int = 1
     mesh_path: str = ""
     mesh_name_base: str = ""
+    saved_balance: Optional[Dict] = None
 
 
 @dataclass
@@ -32,3 +33,4 @@ class NormalizedMeshData:
     mesh_parameters: Dict
     n_partitions: int
     raw_rest_mesh_data: Optional[List[Dict[str, np.ndarray]]] = None
+    reference_element: Optional[Dict[str, np.ndarray]] = None

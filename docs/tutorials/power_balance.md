@@ -1,70 +1,48 @@
 # Power Balance
 
-This guide shows the typical setup needed before calling the integrated power-balance workflow.
-
-## Why extra setup is needed
-
-Power-balance terms depend on more than the raw HDG solution:
-
-- a reference element is needed for Gauss and boundary-Gauss assembly
-- atomic tables are needed for ionization, recombination, charge-exchange, and optional cooling terms
-- neutral-diffusion settings are needed when neutral-derived terms are involved
-
-The helper API is meant to collect that setup in one place.
-
-## Typical workflow
+## Read the solver's saved balance
 
 ```python
-from hdg_postprocess.api import configure_solution_setup, load_solution
+from hdg_postprocess.api import load_solution
 
-solution = load_solution(solution_path, solution_base, mesh_path, mesh_base, n_partitions)
-
-configure_solution_setup(
-    solution,
-    reference_element=reference_element_path,
-    radiation_model="nitrogen_cooling",
-    atomic_data_dir="path/to/atomic",
-    neutral_diffusion=True,
-)
+solution = load_solution("solution.h5")
+saved = solution.analysis.saved_balance()
 ```
 
-This does three things:
+The saved report is available for single solution files written with balance
+diagnostics enabled. Its keys follow the file's `summary` or `equations` group.
+Some older files supply a `balance` group. If the file contains no balance report,
+the method returns `None`. Reported signs and units follow the solver, and 3D
+totals cover the modeled toroidal sector. The `physical_boundary_complete` flag,
+when present, indicates whether every physical boundary type was covered.
 
-- loads and attaches the reference element to `solution.mesh.metadata.reference_element`
-- loads the requested atomic parameter bundle from the explicit local data directory
-- fills the default neutral-diffusion parameter bundle and adimensionalized copies
+For a thermal solution written with `balance_diagnostics_mode = 'detailed'`,
+the electron radiation term is a signed loss in watts.
 
-## Evaluate integrated power balance
+```python
+electron = saved["equations"]["nEe"]
+radiated_power = -electron["physical"]["volume_components"]["radiation"]
+```
+
+## Recalculate from the written fields
 
 ```python
 power = solution.analysis.power_balance()
-```
-
-This computes and caches the global integrated sources and sinks, including the atomic and optional cooling terms implied by the configured setup.
-
-Typical entries include totals such as:
-
-```python
-power["total_gain"]
+power["total_heating"]
 power["total_loss"]
-power["total"]
+power["total_wall_loss"]
+power["power_balance"]
 ```
 
-## Old versus new setup style
-
-Instead of manually loading `.mat` and `.npy` files in the notebook and then calling:
-
-```python
-solution.additional_parameters.set_atomic(...)
-solution.additional_parameters.set_neutral_diffusion(...)
-```
-
-the preferred modern style is to collect that setup through `configure_solution_setup(...)`.
+The recalculation integrates sources and wall losses from the written 2D fields.
+The solver's saved report comes from the previous Newton iterate, so a solution
+written before convergence can give different values. The reader uses embedded
+reference tables and atomic fits when available. For older solutions or to apply
+explicit analysis overrides, see [Setup Helpers](setup_helpers.md).
 
 ## Related docs
 
 - [Solution Quickstart](solution_quickstart.md)
 - [Point Sampling](point_sampling.md)
 - [Boundary Summary](boundary_summary.md)
-- [Setup Helpers](setup_helpers.md)
 - compatibility demo notebook [hdg_solution_power_balance.ipynb](../../demos/compatibility/hdg_solution_power_balance.ipynb)

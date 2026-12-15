@@ -4,11 +4,14 @@ import pytest
 
 from hdg_postprocess.HDG_mesh import HDGmesh
 from hdg_postprocess.HDG_solution import HDGsolution
+from hdg_postprocess.api import configure_solution_setup
 from hdg_postprocess.core.solution.neutral_flux_limiter import (
     check_saved_diagnostic_identities,
     compare_diagnostics_only_runs,
     neutral_diffusion_floor,
 )
+from hdg_postprocess.core.solution.neutrals import neutral_diffusion_parameters
+from hdg_postprocess.routines.tools import double_softplus
 
 
 def _parameters(
@@ -266,6 +269,32 @@ def test_neutral_flux_limiter_floor_falls_back_to_legacy_diff_n():
     sol, _ = _solution(diff_n=0.02, diff_nn_min=None)
 
     assert neutral_diffusion_floor(sol) == pytest.approx(0.2)
+
+
+def test_saved_neutral_diffusion_limits_and_explicit_plotting_override():
+    sol, _ = _solution(diff_n=0.03, diff_nn_min=0.2)
+    sol.parameters["physics"]["diff_nn"] = 3.0
+    params = neutral_diffusion_parameters(sol)
+
+    assert sol.neutrals.diffusion_floor() == pytest.approx(0.2)
+    assert params["dnn_min_adim"] == pytest.approx(0.2)
+    assert params["dnn_max_adim"] == pytest.approx(3.0)
+    assert params["dnn_min"] == pytest.approx(0.4)
+    assert params["dnn_max"] == pytest.approx(6.0)
+
+    configure_solution_setup(sol, neutral_diffusion=True)
+    assert sol.additional_parameters.neutral_diffusion == params
+
+    configure_solution_setup(sol, neutral_diffusion={**params, "dnn_min": 1.0})
+    assert neutral_diffusion_parameters(sol)["dnn_min_adim"] == pytest.approx(0.5)
+    assert sol.neutrals.limiter_diffusion_floor() == pytest.approx(0.2)
+
+
+def test_overlapping_diffusion_smoothing_uses_the_upper_limit_first():
+    raw = 0.91
+    result = double_softplus(np.array([raw]), 1.0, 1.0, 0.01, 10)
+    solver_value = 1.0 - 0.01 * np.log1p(np.exp((1.0 - raw) / 0.01))
+    np.testing.assert_allclose(result, [solver_value])
 
 
 def test_neutral_flux_limiter_recompute_rejects_off_mode():

@@ -27,7 +27,8 @@ class SoledgeHDG2DInterpolator():
     ):
         """
         in case of triangles reference element coordinates in 2D
-        in case of quadrilaterals reference element coordinates in 1D
+        For quadrilaterals, pass the 2D reference nodes to recover the local node
+        ordering. The legacy 1D coordinates use the bundled ordering tables.
         """
 
         self._connectivity = connectivity
@@ -35,7 +36,21 @@ class SoledgeHDG2DInterpolator():
         self._vertex_coords = vertex_coords
         self._element_number = element_number
         self._reference_element_coordinates = reference_element_coordinates
-        self._vandermonde = Vandermonde_LP(p_order, reference_element_coordinates)
+        basis_coordinates = reference_element_coordinates
+        self._quad_node_order = None
+        if element_type == "quadrilateral" and basis_coordinates.shape[1] == 2:
+            self._quad_node_order = np.lexsort((basis_coordinates[:, 0], basis_coordinates[:, 1]))
+            ordered_nodes = basis_coordinates[self._quad_node_order]
+            nodes_per_axis = p_order + 1
+            edge_nodes = ordered_nodes[:nodes_per_axis, 0]
+            if (
+                ordered_nodes.shape[0] != nodes_per_axis**2
+                or not np.allclose(ordered_nodes[:, 0], np.tile(edge_nodes, nodes_per_axis))
+                or not np.allclose(ordered_nodes[:, 1], np.repeat(edge_nodes, nodes_per_axis))
+            ):
+                raise ValueError("Quadrilateral reference nodes must form a tensor-product grid.")
+            basis_coordinates = edge_nodes[:, None]
+        self._vandermonde = Vandermonde_LP(p_order, basis_coordinates)
         self._inv_vandermonde = np.linalg.inv(self._vandermonde)
         self._limit = limit
         self._default_value = default_value
@@ -116,6 +131,7 @@ class SoledgeHDG2DInterpolator():
         m._inv_vandermonde = instance._inv_vandermonde
         m._p_order = instance._p_order
         m._element_type = instance._element_type
+        m._quad_node_order = instance._quad_node_order
 
         m._hashed_shape_functions = instance._hashed_shape_functions
         m._hashed_shape_functions_dx = instance._hashed_shape_functions_dx
@@ -190,6 +206,7 @@ class SoledgeHDG2DInterpolator():
             p_order,
             inv_vandermonde,
             element_type,
+            self._quad_node_order,
         )
         if element_type == "triangle":
             if _fast_orthopoly2d_deriv_xieta is not None:
@@ -200,7 +217,7 @@ class SoledgeHDG2DInterpolator():
             Nx = pdx @ inv_vandermonde
             Ny = pdy @ inv_vandermonde
         elif element_type == "quadrilateral":
-            shape_data = shapefunctions_quads(xieta[0], xieta[1], p_order, inv_vandermonde)
+            shape_data = shapefunctions_quads(xieta[0], xieta[1], p_order, inv_vandermonde, self._quad_node_order)
             shape_functions = shape_data[:, 0]
             Nx = shape_data[:, 1]
             Ny = shape_data[:, 2]
@@ -262,7 +279,7 @@ def xieta_element (x,y,vertices_element,eltype):
     )  
 
 
-def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype):
+def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype,quad_node_order=None):
     # find local element coordinates xi, eta
     # todo simplified so far (straight triangles)
     tol = 1e-8
@@ -278,7 +295,7 @@ def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype):
         else:
             [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
     elif eltype == 'quadrilateral':
-        shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)
+        shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
         [x_back,y_back] = shape_functions[:,0]@vertices_element
     if np.hypot(x_back-x, y_back-y) < scale:
         return xieta0
@@ -294,7 +311,7 @@ def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype):
                 Nx = (dp_dxi@inv_vandermonde)
                 Ny = (dp_deta@inv_vandermonde)
             elif eltype == 'quadrilateral':
-                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)                
+                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
                 Nx = shape_functions[:,1]
                 Ny = shape_functions[:,2]
             j00 = Nx@x_vertices
@@ -318,7 +335,7 @@ def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype):
                 else:
                     [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
             elif eltype == 'quadrilateral':
-                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)
+                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
                 [x_back,y_back] = shape_functions[:,0]@vertices_element
 
         if np.hypot(x_back-x, y_back-y) > scale:
@@ -371,7 +388,7 @@ def orthopoly1D_deriv(x,n):
         dp[i,:] = jacobi(i-1,1,1,x)*factor*(i+1)/2
     return p,dp
 
-def shapefunctions_quads(xi,eta,p_order,inv_vandermonde):
+def shapefunctions_quads(xi,eta,p_order,inv_vandermonde,quad_node_order=None):
     ''' Computes the ortogonal base of 2D polynomials of degree less 
      or equal to n at the point x=(xi,eta) in the reference quadrangle
     '''
@@ -388,7 +405,7 @@ def shapefunctions_quads(xi,eta,p_order,inv_vandermonde):
     
 
     shapefunctions = np.zeros((inv_vandermonde.shape[0]**2,3))
-    perm = permutations_quads[p_order]
+    perm = permutations_quads[p_order] if quad_node_order is None else quad_node_order
     aux = ((sf1d[0,:,0][None].T@sf1d[1,:,0][None]).T).flatten()
     auxx = ((sf1d[0,:,1][None].T@sf1d[1,:,0][None]).T).flatten()
     auxy = ((sf1d[0,:,0][None].T@sf1d[1,:,1][None]).T).flatten()

@@ -4,7 +4,22 @@ This quickstart shows the preferred modern way to load and inspect an `HDGsoluti
 
 ## Load a solution
 
-For new code, prefer the convenience loader:
+For a single solution file with an embedded mesh, pass its path.
+
+```python
+from hdg_postprocess.api import load_solution
+
+solution = load_solution("solution.h5")
+```
+
+The reader automatically uses reference-element tables saved in the solution for
+Gauss-point analysis and interpolation. It builds the plotting and sampling
+triangulation from the saved poloidal reference nodes. For older solutions that
+require a reference element, pass the matching `.mat` file to
+`configure_solution_setup(solution, reference_element=...)` before running the
+analysis. The same setup call can explicitly select a different reference element.
+
+The directory-and-basename form also accepts external meshes and partitioned saves.
 
 ```python
 from hdg_postprocess.api import load_solution
@@ -75,6 +90,9 @@ profile = solution.sample.line(r_line, z_line, ["n", "te", "ti"])
 ```
 
 `solution.fields.*` returns assembled plasma arrays, `solution.equilibrium.*` exposes cached equilibrium views and derived equilibrium helpers, `analysis.power_balance()` evaluates the integrated source and sink terms, and `sample.line(...)` interpolates the requested variables along an arbitrary curve without exposing the low-level interpolator machinery.
+
+Use `solution.analysis.saved_balance()` to read the solver's recorded diagnostics.
+The [power-balance guide](power_balance.md) shows how to use both balance methods.
 
 ## Poloidal plots from 3D checkpoints
 

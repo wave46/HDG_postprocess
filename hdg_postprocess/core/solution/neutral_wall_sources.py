@@ -1,8 +1,7 @@
-from pathlib import Path
-
 import h5py
 import numpy as np
 
+from hdg_postprocess.core.mesh.geometry import local_element_triangles
 from hdg_postprocess.core.solution.neutral_flux_limiter import split_solution_file_path
 
 
@@ -117,7 +116,7 @@ def plot_element_node_field(solution, values, ax=None, log=False, cmap=None, lim
     if values.shape != connectivity.shape:
         raise ValueError(f"Field shape {values.shape} does not match element-node connectivity {connectivity.shape}.")
 
-    local_tris = _local_element_triangulation(solution.mesh)
+    local_tris = local_element_triangles(solution.mesh)
     n_elements, nodes_per_element = connectivity.shape
     vertices = solution.mesh.global_state.vertices[connectivity].reshape(n_elements * nodes_per_element, 2)
     offsets = np.arange(n_elements)[:, None, None] * nodes_per_element
@@ -143,23 +142,6 @@ def plot_element_node_field(solution, values, ax=None, log=False, cmap=None, lim
     ax.set_xlabel("R [m]")
     ax.set_ylabel("Z [m]")
     return ax, artist
-
-
-def _local_element_triangulation(mesh):
-    if mesh.metadata.p_order is None:
-        if mesh.mesh_parameters["element_type"] == "triangle":
-            return np.asarray([[0, 1, 2]], dtype=int)
-        if mesh.mesh_parameters["element_type"] == "quadrilateral":
-            return np.asarray([[0, 1, 2], [0, 2, 3]], dtype=int)
-    path = (
-        Path(__file__).resolve().parents[2]
-        / "data"
-        / "triangulations_element"
-        / f"{mesh.mesh_parameters['element_type']}_P{mesh.metadata.p_order}.npy"
-    )
-    if not path.exists():
-        raise KeyError(f"{path} splitting of each element is not defined yet")
-    return np.load(path)
 
 
 def _reshape_flux_density(values, n_elements, nodes_per_element, key):

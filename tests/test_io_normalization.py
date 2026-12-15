@@ -4,6 +4,7 @@ import h5py
 import numpy as np
 import pytest
 
+from hdg_postprocess.api import load_solution
 from hdg_postprocess.io import detect_mesh_format, detect_solution_format, load_mesh_data, load_solution_data
 from silx.io.dictdump import h5todict
 
@@ -274,3 +275,72 @@ def test_load_solution_data_extracts_new_diagnostics_wall_sources(tmp_path):
     assert diagnostics["element_pump_total"] == 1.0
     assert diagnostics["element_net_total"] == 2.0
     assert np.allclose(diagnostics["net_flux_density"], np.arange(6.0))
+    assert solution_data.saved_balance is None
+
+
+@pytest.mark.parametrize("mode", ["summary", "equations", "detailed", "legacy", "off"])
+def test_load_solution_exposes_saved_balance_by_path(tmp_path, mode):
+    path = tmp_path / "solution.h5"
+    with h5py.File(path, "w") as h5:
+        for key, value in {
+            "Ndim": [2],
+            "Neq": [2],
+            "switches/ohmicsrc": [0],
+            "adimensionalization/specific_energy_density_scale": [1.0],
+            "adimensionalization/time_scale": [1.0],
+            "adimensionalization/mass_scale": [1.0],
+            "physics/conservative_variable_names": [b"rho", b"Gamma"],
+            "physics/physical_variable_names": [b"rho", b"u"],
+        }.items():
+            h5.create_dataset(f"simulation_parameters/{key}", data=value)
+        if mode != "legacy":
+            h5["simulation_parameters/switches/balance_diagnostics_mode"] = [mode.encode()]
+        for key, value in {
+            "X": [[1.0, 2.0, 1.0], [0.0, 0.0, 1.0]],
+            "T": [[1], [2], [3]],
+            "Tb": [[1, 2, 3], [2, 3, 1]],
+            "Ndim": [2],
+            "Nelems": [1],
+            "Nextfaces": [3],
+            "Nnodes": [3],
+            "Nnodesperelem": [3],
+            "Nnodesperface": [2],
+            "elemType": [0],
+        }.items():
+            h5.create_dataset(f"mesh/{key}", data=value)
+        h5["solution/u"] = np.ones(6)
+        h5["solution/q"] = np.zeros(12)
+        h5["solution/u_tilde"] = np.ones(12)
+        h5["magnetic/magnetic_field"] = np.ones((3, 3))
+        h5["diagnostics/density/line_integral"] = [1.0]
+        if mode == "summary":
+            h5["diagnostics/summary/external_sources/energy/external"] = [17.0]
+        elif mode in ("equations", "detailed"):
+            h5["diagnostics/equations/nEe/rate_units"] = [b"W  "]
+            h5["diagnostics/equations/nEe/physical/imbalance"] = [2.0]
+            if mode == "detailed":
+                h5["diagnostics/equations/nEe/physical/volume_components/radiation"] = [-20.0]
+            h5["diagnostics/physical_boundary_complete"] = [0]
+        elif mode == "legacy":
+            h5["diagnostics/balance/plasma/particles/terms/ionization"] = [3.0]
+
+    solution = load_solution(path)
+    saved = solution.analysis.saved_balance()
+    assert solution.mesh.metadata.reference_element is None
+    assert not solution.metadata.flags.combined_gauss
+    if mode == "summary":
+        assert saved == {"summary": {"external_sources": {"energy": {"external": 17.0}}}, "mode": "summary"}
+    elif mode in ("equations", "detailed"):
+        assert saved["mode"] == mode
+        assert saved["physical_boundary_complete"] is False
+        electron = saved["equations"]["nEe"]
+        assert electron["rate_units"] == "W"
+        assert electron["physical"]["imbalance"] == 2.0
+        if mode == "detailed":
+            assert electron["physical"]["volume_components"]["radiation"] == -20.0
+        else:
+            assert "volume_components" not in electron["physical"]
+    elif mode == "legacy":
+        assert saved == {"balance": {"plasma": {"particles": {"terms": {"ionization": 3.0}}}}}
+    else:
+        assert saved is None

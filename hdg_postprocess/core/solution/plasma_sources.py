@@ -22,32 +22,25 @@ def calculate_ohmic_source(solution, which="simple"):
         )
     elif which == "full":
         prep_ops.ensure_full_solution(solution)
-        glob_view = solution.views.glob
-        solution.views.glob.sources.ohmic_source = calculate_ohmic_source_cons(
-            glob_view.solution.conservative,
-            glob_view.equilibrium.jtor,
-            solution.parameters["physics"]["Mref"],
-            solution.parameters["adimensionalization"]["mass_scale"],
-            solution.parameters["adimensionalization"]["density_scale"],
-            solution.parameters["adimensionalization"]["length_scale"],
-            solution.parameters["adimensionalization"]["time_scale"],
-            solution.parameters["physics"]["ohmic_coeff"],
-            solution.parameters["physics"]["Zeff"],
-        )
+        _calculate_ohmic_view(solution, solution.views.glob)
     elif which == "gauss":
         prep_ops.ensure_gauss_solution(solution)
-        gauss_view = solution.views.gauss
-        gauss_view.sources.ohmic_source = calculate_ohmic_source_cons(
-            gauss_view.solution.conservative,
-            gauss_view.equilibrium.jtor,
-            solution.parameters["physics"]["Mref"],
-            solution.parameters["adimensionalization"]["mass_scale"],
-            solution.parameters["adimensionalization"]["density_scale"],
-            solution.parameters["adimensionalization"]["length_scale"],
-            solution.parameters["adimensionalization"]["time_scale"],
-            solution.parameters["physics"]["ohmic_coeff"],
-            solution.parameters["physics"]["Zeff"],
-        )
+        _calculate_ohmic_view(solution, solution.views.gauss)
+
+
+def _calculate_ohmic_view(solution, view):
+    state = view.solution.conservative
+    jtor = view.equilibrium.jtor
+    if jtor is None:
+        view.sources.ohmic_source = np.zeros_like(state[..., 0])
+        return
+
+    physics = solution.parameters["physics"]
+    adim = solution.parameters["adimensionalization"]
+    view.sources.ohmic_source = calculate_ohmic_source_cons(
+        state, jtor, physics["Mref"], adim["mass_scale"], adim["density_scale"],
+        adim["length_scale"], adim["time_scale"], physics["ohmic_coeff"], physics["Zeff"],
+    )
 
 
 def calculate_ionization_rate(solution, which="simple"):
@@ -128,10 +121,21 @@ def calculate_ionization_source(solution, which="simple"):
         )
 
 
+def ionization_ion_energy_fraction(solution):
+    """Read the solution's ionization energy fraction, with support for the legacy key."""
+    physics = solution.parameters["physics"]
+    value = physics.get("ionization_ion_energy_fraction", physics.get("R_E"))
+    if value is None:
+        raise ValueError(
+            "Set solution.parameters['physics']['ionization_ion_energy_fraction'] "
+            "to the value used for this legacy solution."
+        )
+    return float(np.asarray(value).item())
+
+
 def calculate_ion_gain_due_to_iz(solution, which="simple"):
     _require_atomic_key(solution, "iz", "Please, provide ionization atomic settings for the simulation")
-    if "R_E" not in solution.parameters["physics"].keys():
-        raise ValueError("Please, provide effective energy transfer from neutrals to ions R_E to self.parameters['physics']")
+    energy_fraction = ionization_ion_energy_fraction(solution)
     if which == "simple":
         prep_ops.ensure_simple_physical(solution)
         calculate_ion_gain_due_to_iz(solution, which="full")
@@ -144,7 +148,7 @@ def calculate_ion_gain_due_to_iz(solution, which="simple"):
             solution.parameters["adimensionalization"]["temperature_scale"],
             solution.parameters["adimensionalization"]["density_scale"],
             solution.parameters["physics"]["Mref"],
-            solution.parameters["physics"]["R_E"],
+            energy_fraction,
             solution.parameters["adimensionalization"]["charge_scale"],
             solution._cons_idx,
         )
@@ -156,7 +160,7 @@ def calculate_ion_gain_due_to_iz(solution, which="simple"):
             solution.parameters["adimensionalization"]["temperature_scale"],
             solution.parameters["adimensionalization"]["density_scale"],
             solution.parameters["physics"]["Mref"],
-            solution.parameters["physics"]["R_E"],
+            energy_fraction,
             solution.parameters["adimensionalization"]["charge_scale"],
             solution._cons_idx,
         )
@@ -462,10 +466,13 @@ def _impurity_cooling_factors_for_solution(solution, conservative):
     if metadata.n_impurities == 0:
         return np.empty((*conservative.shape[:-1], 0))
     if _uses_saved_impurity_coefficients(solution):
+        temperature_limits, log_rate_limits = _impurity_cooling_fit_limits(solution)
         return calculate_impurity_cooling_factors_cons(
             conservative,
             metadata.impurity_cooling_coefficients_adim,
             solution.parameters["physics"]["Mref"],
+            temperature_limits=temperature_limits,
+            log_rate_limits=log_rate_limits,
         )
     _require_atomic_key(solution, "cooling_factor", "Please, provide atomic settings for the cooling factor for the simulation")
     return calculate_cooling_factor_cons(
@@ -479,6 +486,24 @@ def _impurity_cooling_factors_for_solution(solution, conservative):
 
 def _uses_saved_impurity_coefficients(solution):
     return "impurity_cooling_coefficients_adim" in solution.parameters["physics"]
+
+
+def _impurity_cooling_fit_limits(solution):
+    physics = solution.parameters["physics"]
+    adim = solution.parameters["adimensionalization"]
+    temperature_limits = physics.get("impurity_cooling_temperature_limits_adim")
+    if temperature_limits is None:
+        # Older mixture files saved the coefficients and used these fixed bounds.
+        temperature_limits = np.array([0.1, 3e3]) / adim["temperature_scale"]
+    log_rate_limits = physics.get("impurity_cooling_log_rate_limits_adim")
+    if log_rate_limits is None:
+        log_rate_scale = np.log(
+            adim["density_scale"] * adim["time_scale"]
+            * adim["charge_scale"] / adim["mass_scale"]
+            * adim["time_scale"] ** 2 / adim["length_scale"] ** 2
+        )
+        log_rate_limits = np.array([-100.0, 6.0 * np.log(10.0)]) + log_rate_scale
+    return temperature_limits, log_rate_limits
 
 
 def _impurity_radiation_source_scale(solution):

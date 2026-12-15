@@ -167,6 +167,48 @@ def _nested(container, path):
     return current
 
 
+def _saved_balance(solution_file, parameters):
+    diagnostics = solution_file.get("diagnostics", {})
+    report = {}
+    for key in ("summary", "equations", "balance"):
+        group = diagnostics.get(key)
+        if isinstance(group, dict):
+            data = _balance_values(group)
+            if data:
+                report[key] = data
+    if not report:
+        return None
+
+    mode = parameters.get("switches", {}).get("balance_diagnostics_mode")
+    if mode is not None:
+        report["mode"] = _balance_scalar(mode)
+    if "physical_boundary_complete" in diagnostics:
+        report["physical_boundary_complete"] = bool(_balance_scalar(diagnostics["physical_boundary_complete"]))
+    return report
+
+
+def _balance_values(group):
+    values = {}
+    for key, value in group.items():
+        if key == "nodal_wall_sources":
+            continue  # These per-node fields already have their own reader.
+        if isinstance(value, dict):
+            nested = _balance_values(value)
+            if nested:
+                values[key] = nested
+        else:
+            values[key] = _balance_scalar(value)
+    return values
+
+
+def _balance_scalar(value):
+    array = np.asarray(value)
+    if array.size != 1:
+        return value
+    scalar = array.item()
+    return scalar.decode().strip(" \x00") if isinstance(scalar, bytes) else scalar
+
+
 def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None, n_partitions=1):
     raw_solutions = []
     raw_solutions_skeleton = []
@@ -178,6 +220,7 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
     raw_neutral_wall_source_diagnostics = []
 
     parameters = None
+    saved_balance = None
 
     for n_partition in range(1, n_partitions + 1):
         solfile_name = _build_partition_filename(solpath, solname_base, n_partition, n_partitions)
@@ -185,6 +228,8 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
 
         if n_partition == 1:
             parameters = _normalize_simulation_parameters(solution_file["simulation_parameters"])
+            if n_partitions == 1:
+                saved_balance = _saved_balance(solution_file, parameters)
 
         partition_data = _extract_solution_partition(solution_file, parameters)
         raw_solutions.append(partition_data["raw_solution"])
@@ -215,6 +260,7 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
         n_partitions=n_partitions,
         mesh_path=meshpath,
         mesh_name_base=meshname_base,
+        saved_balance=saved_balance,
     )
 
 
@@ -259,12 +305,61 @@ def _extract_mesh_partition(mesh_file, n_partition, n_partitions):
             mesh_partition["mesh_parameters"]["elemSize"] = mesh_group["elemSize"]
         if "toroidal" in mesh_group:
             mesh_partition["mesh_parameters"]["toroidal_angles"] = mesh_group["toroidal"]
+        if "reference_element" in mesh_group:
+            mesh_partition["reference_element"] = _normalize_reference_element(
+                mesh_group["reference_element"], mesh_partition["mesh_parameters"],
+            )
 
     return mesh_partition
 
 
+def _normalize_reference_element(saved, mesh_parameters):
+    """Read solver-written poloidal reference tables in the legacy reader's array layout."""
+    version = np.asarray(saved["schema_version"]).item()
+    if version != 1:
+        raise ValueError(f"Unsupported reference-element schema version {version} in the solution file.")
+
+    n_nodes = mesh_parameters["nodes_per_element"]
+    n_edge_nodes = mesh_parameters["nodes_per_face"]
+    n_faces = 3 if mesh_parameters["element_type"] == "triangle" else 4
+    weights = np.asarray(saved["gauss_weights"])
+    edge_weights = np.asarray(saved["edge_gauss_weights"])
+    n_gauss, n_edge_gauss = weights.size, edge_weights.size
+    if weights.shape != (n_gauss,) or edge_weights.shape != (n_edge_gauss,) or min(n_gauss, n_edge_gauss) == 0:
+        raise ValueError("Reference-element quadrature weights in the solution must be nonempty vectors.")
+
+    # HDF5 presents Fortran matrices with their axes reversed.
+    ref = {"IPweights": weights, "IPweights1d": edge_weights[:, None]}
+    for key, name, shape in (
+        ("nodes", "NodesCoord", (n_nodes, 2)),
+        ("gauss_points", "IPcoordinates", (n_gauss, 2)),
+        ("shape", "N", (n_gauss, n_nodes)),
+        ("shape_xi", "Nxi", (n_gauss, n_nodes)),
+        ("shape_eta", "Neta", (n_gauss, n_nodes)),
+        ("face_nodes", "faceNodes", (n_faces, n_edge_nodes)),
+        ("edge_shape", "N1d", (n_edge_gauss, n_edge_nodes)),
+        ("edge_shape_xi", "N1dxi", (n_edge_gauss, n_edge_nodes)),
+        ("edge_nodes", "NodesCoord1d", (n_edge_nodes,)),
+        ("edge_gauss_points", "IPcoordinates1d", (n_edge_gauss,)),
+    ):
+        array = np.asarray(saved[key]).T
+        if array.shape != shape:
+            raise ValueError(f"Reference-element {key} in the solution has shape {array.shape}, expected {shape}.")
+        ref[name] = array if len(shape) == 2 else array[:, None]
+
+    face_nodes = ref["faceNodes"]
+    if not np.issubdtype(face_nodes.dtype, np.integer) or np.any((face_nodes < 1) | (face_nodes > n_nodes)):
+        raise ValueError("Reference-element face nodes in the solution must be valid one-based indices.")
+    ref["faceNodes"] = face_nodes - 1
+    ref["innerNodes"] = np.setdiff1d(np.arange(1, n_nodes + 1), face_nodes)[None, :]
+    ref["faceNodes1d"] = np.arange(n_edge_nodes)[None, :]
+    ref["degree"] = np.asarray(saved["degree"]).reshape(1, 1)
+    return ref
+
+
 def load_mesh_data(meshpath, meshname_base, n_partitions):
     mesh_parameters = None
+    reference_element = None
     raw_vertices = []
     raw_connectivity = []
     raw_connectivity_boundary = []
@@ -281,6 +376,7 @@ def load_mesh_data(meshpath, meshname_base, n_partitions):
 
         if n_partition == 1:
             mesh_parameters = partition_data["mesh_parameters"]
+            reference_element = partition_data.get("reference_element")
 
         raw_vertices.append(partition_data["vertices"])
         raw_connectivity.append(partition_data["connectivity"])
@@ -304,4 +400,5 @@ def load_mesh_data(meshpath, meshname_base, n_partitions):
         mesh_parameters=mesh_parameters,
         n_partitions=n_partitions,
         raw_rest_mesh_data=raw_rest_mesh_data,
+        reference_element=reference_element,
     )

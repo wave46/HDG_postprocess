@@ -156,7 +156,12 @@ def configure_solution_setup(
         )
 
     if neutral_diffusion:
-        params = make_neutral_diffusion_parameters() if neutral_diffusion is True else dict(neutral_diffusion)
+        if neutral_diffusion is True:
+            from hdg_postprocess.core.solution.neutral_flux_limiter import saved_neutral_diffusion_parameters
+
+            params = saved_neutral_diffusion_parameters(solution) or make_neutral_diffusion_parameters()
+        else:
+            params = dict(neutral_diffusion)
         solution.additional_parameters.set_neutral_diffusion(params, solution.parameters["adimensionalization"])
 
     if turbulence:
