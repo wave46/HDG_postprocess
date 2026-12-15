@@ -90,6 +90,9 @@ profile = solution.sample.line(r_line, z_line, ["n", "te", "ti"])
 
 `solution.fields.*` returns assembled plasma arrays, `solution.equilibrium.*` exposes cached equilibrium views and derived equilibrium helpers, `analysis.power_balance()` evaluates the integrated source and sink terms, and `sample.line(...)` interpolates the requested variables along an arbitrary curve without exposing the low-level interpolator machinery.
 
+Use `solution.analysis.saved_balance()` to read the solver's recorded diagnostics.
+The [power-balance guide](power_balance.md) shows how to use both balance methods.
+
 ## Poloidal plots from 3D checkpoints
 
 Load a combined solver checkpoint with its embedded mesh and use the same plotting entry point as in 2D.

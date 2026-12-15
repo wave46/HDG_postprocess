@@ -18,6 +18,7 @@ class NormalizedSolutionData:
     n_partitions: int = 1
     mesh_path: str = ""
     mesh_name_base: str = ""
+    saved_balance: Optional[Dict] = None
 
 
 @dataclass

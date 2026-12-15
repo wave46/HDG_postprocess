@@ -30,7 +30,7 @@ class HDGsolution:
     def __init__(self,raw_solutions, raw_solutions_skeleton, raw_gradients,
                  raw_equilibriums,raw_solution_boundary_infos, parameters,
                  n_partitions, mesh, raw_transport_1d=None, raw_neutral_flux_limiter_diagnostics=None,
-                 raw_neutral_wall_source_diagnostics=None):
+                 raw_neutral_wall_source_diagnostics=None, saved_balance=None):
         self._store_input_metadata(
             parameters,
             n_partitions,
@@ -45,6 +45,7 @@ class HDGsolution:
         self._neutral_flux_limiter_diagnostics = self._combine_neutral_flux_limiter_diagnostics()
         self._neutral_wall_source_diagnostics = self._combine_neutral_wall_source_diagnostics()
         self._initial_setup()
+        self._metadata.saved_balance = saved_balance
 
     def _store_input_metadata(
         self,

@@ -167,6 +167,48 @@ def _nested(container, path):
     return current
 
 
+def _saved_balance(solution_file, parameters):
+    diagnostics = solution_file.get("diagnostics", {})
+    report = {}
+    for key in ("summary", "equations", "balance"):
+        group = diagnostics.get(key)
+        if isinstance(group, dict):
+            data = _balance_values(group)
+            if data:
+                report[key] = data
+    if not report:
+        return None
+
+    mode = parameters.get("switches", {}).get("balance_diagnostics_mode")
+    if mode is not None:
+        report["mode"] = _balance_scalar(mode)
+    if "physical_boundary_complete" in diagnostics:
+        report["physical_boundary_complete"] = bool(_balance_scalar(diagnostics["physical_boundary_complete"]))
+    return report
+
+
+def _balance_values(group):
+    values = {}
+    for key, value in group.items():
+        if key == "nodal_wall_sources":
+            continue  # These per-node fields already have their own reader.
+        if isinstance(value, dict):
+            nested = _balance_values(value)
+            if nested:
+                values[key] = nested
+        else:
+            values[key] = _balance_scalar(value)
+    return values
+
+
+def _balance_scalar(value):
+    array = np.asarray(value)
+    if array.size != 1:
+        return value
+    scalar = array.item()
+    return scalar.decode().strip(" \x00") if isinstance(scalar, bytes) else scalar
+
+
 def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None, n_partitions=1):
     raw_solutions = []
     raw_solutions_skeleton = []
@@ -178,6 +220,7 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
     raw_neutral_wall_source_diagnostics = []
 
     parameters = None
+    saved_balance = None
 
     for n_partition in range(1, n_partitions + 1):
         solfile_name = _build_partition_filename(solpath, solname_base, n_partition, n_partitions)
@@ -185,6 +228,8 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
 
         if n_partition == 1:
             parameters = _normalize_simulation_parameters(solution_file["simulation_parameters"])
+            if n_partitions == 1:
+                saved_balance = _saved_balance(solution_file, parameters)
 
         partition_data = _extract_solution_partition(solution_file, parameters)
         raw_solutions.append(partition_data["raw_solution"])
@@ -215,6 +260,7 @@ def load_solution_data(solpath, solname_base, meshpath=None, meshname_base=None,
         n_partitions=n_partitions,
         mesh_path=meshpath,
         mesh_name_base=meshname_base,
+        saved_balance=saved_balance,
     )
 
 
