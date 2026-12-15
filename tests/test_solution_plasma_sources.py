@@ -5,7 +5,10 @@ import pytest
 import scipy.io
 
 from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
-from hdg_postprocess.core.solution.plasma_sources import ionization_ion_energy_fraction
+from hdg_postprocess.core.solution.plasma_sources import (
+    _impurity_cooling_factors_for_solution,
+    ionization_ion_energy_fraction,
+)
 from hdg_postprocess.formats import load_from_file
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
@@ -32,6 +35,34 @@ def test_count_only_impurity_metadata_accepts_empty_mixture():
 
     with pytest.raises(ValueError, match="Incomplete impurity radiation metadata"):
         normalize_impurity_radiation_metadata({"n_impurities": 1})
+
+
+def test_saved_impurity_cooling_uses_fit_tangents_and_rate_limits():
+    coefficients = np.zeros((17, 2))
+    coefficients[2, 0] = 1.0
+    coefficients[0, 1] = -21.0
+    physics = {
+        "Mref": 1.0,
+        "n_impurities": 2,
+        "impurity_names": ["N", "W"],
+        "impurity_concentrations": [1e-3, 1e-4],
+        "impurity_cooling_coefficients_adim": coefficients,
+        "impurity_cooling_temperature_limits_adim": np.exp([1.0, 2.0]),
+        "impurity_cooling_log_rate_limits_adim": [-20.0, 10.0],
+    }
+    solution = SimpleNamespace(parameters={"physics": physics, "adimensionalization": {}})
+    conservative = np.zeros((6, 4))
+    conservative[:, 0] = 1.0
+    conservative[:5, 3] = 1.5 * np.exp([0.0, 1.0, 1.5, 2.0, 3.0])
+
+    cooling = _impurity_cooling_factors_for_solution(solution, conservative)
+    np.testing.assert_allclose(cooling[:5, 0], np.exp([-1.0, 1.0, 2.25, 4.0, 8.0]) / 1e6)
+    np.testing.assert_array_equal(cooling[:, 1], 0.0)
+    np.testing.assert_array_equal(cooling[-1], 0.0)
+
+    physics["impurity_cooling_log_rate_limits_adim"] = [-20.0, 2.0]
+    with pytest.raises(ValueError, match="Impurity cooling fit 1 exceeded"):
+        _impurity_cooling_factors_for_solution(solution, conservative)
 
 
 def _load_reference_element(path):

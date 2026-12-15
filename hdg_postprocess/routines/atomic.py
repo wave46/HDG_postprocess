@@ -358,9 +358,13 @@ def calculate_cooling_factor_cons(solutions,cooling_parameters,T0,Mref,kb,tol=1e
     
     return _reshape_node_values(res, shape)#/kb
 
-def calculate_impurity_cooling_factors_cons(solutions, coefficients_adim, Mref, tol=1e-20):
+def calculate_impurity_cooling_factors_cons(
+    solutions, coefficients_adim, Mref, tol=1e-20, *, temperature_limits=None, log_rate_limits=None
+):
     """
     Calculate per-impurity adimensional cooling factors from saved coefficient columns.
+
+    The optional limits reproduce the solver's extrapolation and rate guards.
     """
     coefficients_adim = np.asarray(coefficients_adim, dtype=float)
     if coefficients_adim.ndim != 2:
@@ -373,10 +377,19 @@ def calculate_impurity_cooling_factors_cons(solutions, coefficients_adim, Mref, 
     te_adim = np.maximum(te_adim, tol)
 
     cooling_factors = np.zeros((solutions.shape[0], coefficients_adim.shape[1]))
-    for impurity_index in range(coefficients_adim.shape[1]):
-        cooling_factors[:, impurity_index] = np.exp(
-            eirene_fit_1D_log(te_adim, coefficients_adim[:, impurity_index])
-        ) / 1e6
+    fit_temperature = te_adim if temperature_limits is None else np.clip(te_adim, *temperature_limits)
+    for impurity_index, coefficients in enumerate(coefficients_adim.T):
+        log_rate = eirene_fit_1D_log(fit_temperature, coefficients)
+        if temperature_limits is not None:
+            log_rate += d_eirene_fit_1D_dte(fit_temperature, coefficients) * (
+                np.log(te_adim) - np.log(fit_temperature)
+            )
+        if log_rate_limits is not None:
+            lower, upper = log_rate_limits
+            if np.any(log_rate[good_idx] > upper):
+                raise ValueError(f"Impurity cooling fit {impurity_index + 1} exceeded its valid rate range.")
+            log_rate = np.where(good_idx & (log_rate >= lower), log_rate, -np.inf)
+        cooling_factors[:, impurity_index] = np.exp(log_rate) / 1e6
     return _reshape_node_matrix(cooling_factors, shape)
 
 

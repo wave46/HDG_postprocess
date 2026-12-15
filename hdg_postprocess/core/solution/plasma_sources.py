@@ -473,10 +473,13 @@ def _impurity_cooling_factors_for_solution(solution, conservative):
     if metadata.n_impurities == 0:
         return np.empty((*conservative.shape[:-1], 0))
     if _uses_saved_impurity_coefficients(solution):
+        temperature_limits, log_rate_limits = _impurity_cooling_fit_limits(solution)
         return calculate_impurity_cooling_factors_cons(
             conservative,
             metadata.impurity_cooling_coefficients_adim,
             solution.parameters["physics"]["Mref"],
+            temperature_limits=temperature_limits,
+            log_rate_limits=log_rate_limits,
         )
     _require_atomic_key(solution, "cooling_factor", "Please, provide atomic settings for the cooling factor for the simulation")
     return calculate_cooling_factor_cons(
@@ -490,6 +493,24 @@ def _impurity_cooling_factors_for_solution(solution, conservative):
 
 def _uses_saved_impurity_coefficients(solution):
     return "impurity_cooling_coefficients_adim" in solution.parameters["physics"]
+
+
+def _impurity_cooling_fit_limits(solution):
+    physics = solution.parameters["physics"]
+    adim = solution.parameters["adimensionalization"]
+    temperature_limits = physics.get("impurity_cooling_temperature_limits_adim")
+    if temperature_limits is None:
+        # Older mixture files saved the coefficients and used these fixed bounds.
+        temperature_limits = np.array([0.1, 3e3]) / adim["temperature_scale"]
+    log_rate_limits = physics.get("impurity_cooling_log_rate_limits_adim")
+    if log_rate_limits is None:
+        log_rate_scale = np.log(
+            adim["density_scale"] * adim["time_scale"]
+            * adim["charge_scale"] / adim["mass_scale"]
+            * adim["time_scale"] ** 2 / adim["length_scale"] ** 2
+        )
+        log_rate_limits = np.array([-100.0, 6.0 * np.log(10.0)]) + log_rate_scale
+    return temperature_limits, log_rate_limits
 
 
 def _impurity_radiation_source_scale(solution):

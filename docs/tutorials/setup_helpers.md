@@ -125,6 +125,11 @@ limits, neutral field and profile calculations use them automatically.
 limits when available. Supply an explicit neutral-diffusion bundle for older
 solutions or to choose different limits for analysis.
 
+For a 2D solution with saved impurity fits, `solution.sources.impurity_radiation("gauss")`
+evaluates the local radiated power density in W/m³. The last axis follows the order
+of the saved impurity entries. For a legacy solution with only a single impurity
+and no saved fit, use `configure_solution_setup(...)` with its known cooling model.
+
 ## Related docs
 
 - [Solution Quickstart](solution_quickstart.md)
