@@ -10,6 +10,7 @@ hdg_postprocess.egg-info/
 hdg_postprocess.egg-info/SOURCES.txt
 *__pycache__*
 demos/data/*
+demos/runs/
 .venv*
 .vscode
 hdg_postprocess/routines/_interpolators_fast.c

@@ -1,15 +1,14 @@
 {
   "version": 1,
   "notes": [
-    "Circular demo solution files are referenced by notebooks but are not present in this repository checkout.",
-    "Baseline generation uses representative scenarios from each dataset family currently available on disk."
+    "Baseline generation uses representative scenarios from the supplied data directory, including regression-only fixtures."
   ],
   "scenarios": [
     {
       "id": "legacy_first",
       "kind": "solution",
       "format_family": "legacy_partitioned_external_mesh",
-      "solution_path": "demos/data/solutions/first/",
+      "solution_path": "demos/data/regression/first/",
       "solution_base": "Sol2D_West_NoHole_Nel81446_P_DPe0.100E+01_DPai0.314E+06_DPae0.105E+08",
       "mesh_path": "demos/data/meshes/",
       "mesh_base": "West_NoHole_Nel81446_P",
@@ -49,7 +48,7 @@
       "id": "embedded_k_model",
       "kind": "solution",
       "format_family": "embedded_mesh_single_file",
-      "solution_path": "demos/data/solutions/k_equation_new_version_of_the_code/",
+      "solution_path": "demos/data/regression/k_equation_new_version_of_the_code/",
       "solution_base": "Sol2D_WEST_60527_P8_DPe0.400E-01_DPai0.314E+06_DPae0.105E+08",
       "n_partitions": 1,
       "reference_element": "demos/data/reference_elements/reference_triangle_P8.mat",

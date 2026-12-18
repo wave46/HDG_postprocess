@@ -64,7 +64,7 @@ Run a small smoke-test slice:
 python -m pytest tests/test_modern_api.py tests/test_mesh_ops.py -q
 ```
 
-If you want the full regression check:
+For the full regression check, unpack the supplied data into `demos/data/`, including its `regression/` subdirectory:
 
 ```bash
 python -m pytest tests -q

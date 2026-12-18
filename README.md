@@ -41,11 +41,16 @@ For a lighter entry point than the full demo notebooks, start with:
 - [Power Balance](docs/tutorials/power_balance.md)
 - [Boundary Summary](docs/tutorials/boundary_summary.md)
 - [Setup Helpers](docs/tutorials/setup_helpers.md)
+- [IMAS to HDG Cold Start](demos/imas/imas_cold_start.ipynb)
+- [Replay HDG Solutions with IMAS](demos/imas/imas_replay.ipynb)
+- [IMAS Demo Data and Installation](demos/imas/README.md)
 - [IMAS Export](docs/tutorials/imas_export.md)
 
 For canonical modern runnable examples, start with [demos/modern_api](demos/modern_api).
 
 The longer legacy-compatible runnable examples remain in [demos/compatibility](demos/compatibility).
+
+The historical demo solutions in the modern and compatibility notebooks were generated using earlier versions of SolEdge-HDG. Their original simulation settings are outdated. They are retained for physics interpretation and compatibility testing. See the [IMAS cold-start demo](demos/imas/imas_cold_start.ipynb) and current solver documentation for new simulations.
 
 ## Quick installation
 
@@ -67,7 +72,20 @@ For the fuller local installation flow, see [Installation](docs/tutorials/instal
 
 ## Setup data
 
-Some workflows depend on local auxiliary data such as reference-element files and atomic tables. Those assets are not required for the core package layout, and they can be shared on request when you need to run the full demo or benchmark workflows. See [Setup Helpers](docs/tutorials/setup_helpers.md) for the expected local layout and setup patterns.
+Demos use the separately supplied `demos/data/` directory. Keep its subdirectories when unpacking the data.
+
+| Directory | Contents |
+| --- | --- |
+| `imas/` | IMAS inputs, solver namelists, saved replay solutions and scalar traces, and the IMAS reader examples. See the [IMAS demo guide](demos/imas/README.md). |
+| `solutions/` | The circular initialization and diffusion-continuation cases, detached plasma, three power-balance cases, and `transport_profiles.h5` and `transport_1d.h5`. |
+| `meshes/`, `reference_elements/` | External mesh partitions and reference elements for legacy solutions and the mesh demo. New solver solutions carry their own reference element. |
+| `atomic/`, `pics/` | Atomic coefficients for the legacy power and boundary examples, and the mesh demo illustration. See [Setup Helpers](docs/tutorials/setup_helpers.md). |
+| `regression/` | Additional partitioned, embedded turbulence-model and neutral-wall solutions for the regression suite. |
+| `test_fixtures.json` | Paths to the optional regression fixtures, relative to `demos/data/`. |
+
+Generated IMAS runs and exports go under `demos/runs/`.
+
+For the full regression suite, unpack the entire data directory, including `regression/`. The public notebooks use the other subdirectories. See the [baseline manifest](tests/baseline_manifest.json) for the test scenarios.
 
 ## Modern additive API
 

@@ -14,11 +14,12 @@ When `equilibrium` and `plasma_profiles` are written together into the same `DBE
 
 ## Current Export Contract
 
-The current IMAS adapter already supports three practical patterns:
+The IMAS adapter supports four practical patterns:
 
 - one steady-state case -> one `.nc` file
 - one bundled scan -> one `.nc` file with one IDS occurrence per simulation
 - one full discharge -> one `.nc` file with time arrays and multiple GGD payloads
+- one running discharge -> an IMAS Access Layer entry, updated as HDG saves solutions
 
 Two small implementation details are worth knowing up front:
 
@@ -61,6 +62,8 @@ To reduce redundant storage, the current plasma export fills only the authoritat
 The redundant `ion[0].density`, `n_i_total`, and `t_i_average` fields are intentionally left empty and documented in `plasma_profiles.code.parameters`.
 Likewise, `equilibrium.time_slice[i].ggd` no longer duplicates `R` and `Z` as data fields, because those coordinates are already defined by the referenced GGD topology.
 If `Zeff` is spatially constant, it is exported through `plasma_profiles.global_quantities.z_eff_resistive` instead of as a 2D field.
+For transient exports, the saved gas injection rate and effective charge are read at every solution time.
+The computational wall, including the pump and puff surfaces and startup mesh, can also be published in the `wall` IDS.
 
 ## One Steady-State Solution
 
@@ -224,6 +227,50 @@ write_discharge_imas_netcdf(
 By default, `write_discharge_imas_netcdf(...)` uses `solution_time_seconds` and expects snapshots to already be ordered in time.
 If the stored solver time is not physically meaningful for the exported discharge, or if you need a stricter validity rule, pass your own `time_getter` callable instead.
 When the input is given as `SolutionSnapshotSource` objects, `sample_workers` lets the exporter load snapshots and sample plasma/equilibrium fields in multiple Python processes before the final IMAS IDS assembly and `put()` phase.
+
+## Export to an IMAS URI and append during a run
+
+For an IMAS Access Layer database, use your writable DBEntry URI, for example `imas:hdf5?path=/path/to/output_entry`. The destination may be on a different database from the input used for the simulation. The same full-discharge export works with any supported writable entry:
+
+```python
+import imas
+from hdg_postprocess.imas_export import solution_time_seconds, write_discharge
+
+output_uri = "imas:hdf5?path=/path/to/output_entry"
+with imas.DBEntry(output_uri, "x") as entry:
+    write_discharge(entry, snapshots, metadata, grids, time_getter=solution_time_seconds)
+```
+
+During a transient run, the notebook uses `LiveIMASPublisher` to find completed native solution files, publish the computational wall, and append time slices. An ordinary Python script can use the same helper:
+
+```python
+from hdg_postprocess.imas.local import LiveIMASPublisher
+
+run_directory = "path/to/run"  # Contains param.txt, startup mesh and outputs/.
+live_uri = "imas:hdf5?path=/path/to/live_entry"
+publisher = LiveIMASPublisher(run_directory, live_uri, metadata, grid_spacing=0.03)
+
+# Call periodically, for example from an existing monitoring loop.
+latest_time = publisher.publish_available()
+```
+
+The publisher waits until a file is stable across two scans and resumes from the last published time when reopened. It uses a fixed rectangular grid for the run and stores the native startup wall in the selected occurrence. Use a dedicated output entry or occurrence and one publishing process per run. For your own loop over completed solution objects, `append_solution_snapshot(entry, solution, metadata, grid)` writes the individual IDSs with `put_slice()`.
+
+Once `latest_time` is available, read that time directly through the Access Layer:
+
+```python
+from hdg_postprocess.imas_export import equilibrium_slice, plasma_slice
+
+with imas.DBEntry(live_uri, "r") as entry:
+    equilibrium = entry.get_slice("equilibrium", latest_time, imas.ids_defs.CLOSEST_INTERP,
+                                  occurrence=metadata.occurrence)
+    plasma = entry.get_slice("plasma_profiles", latest_time, imas.ids_defs.CLOSEST_INTERP,
+                             occurrence=metadata.occurrence)
+    coordinates = equilibrium_slice(equilibrium, plasma)
+    fields = plasma_slice(plasma)
+```
+
+See the [IMAS demonstrations](../../demos/imas/README.md) for preparing inputs, running HDG, and replaying or exporting a complete run. The rectangular export is intended for analysis and exchange. Keep native HDG solutions and run inputs for exact solver continuation.
 
 ## Performance Notes
 
