@@ -3,13 +3,11 @@ import numpy as np
 
 def ensure_simple_solution(solution):
     if not solution.metadata.flags.combined_simple_solution:
-        print("Combining simple solution first")
         solution.assembly.simple()
 
 
 def ensure_full_solution(solution):
     if not solution.metadata.flags.combined_to_full:
-        print("Combining full solution first")
         solution.assembly.full()
 
 

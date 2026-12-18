@@ -4,11 +4,11 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from .common import add_constant_zeff_metadata, extend_time_metadata
+from .common import extend_time_metadata
 from .config import IMASExportMetadata, RectangularGrid2D, SolutionSnapshotSource
 from .equilibrium import build_equilibrium_metadata, populate_equilibrium_timeslice, sample_equilibrium_fields
 from .ggd_geometry import populate_grid_reference_ggd_entry, populate_rectangular_grid_ggd_entry
-from .plasma_profiles import build_plasma_profiles_metadata, populate_plasma_ggd, sample_plasma_fields, set_constant_zeff
+from .plasma_profiles import build_plasma_profiles_metadata, populate_plasma_ggd, sample_plasma_fields
 from .summary import build_summary_export_metadata, populate_summary_ids
 
 
@@ -31,7 +31,7 @@ def write_discharge(
         raise ValueError("A time_getter callable must be provided for full-discharge export.")
 
     grids = build_discharge_grids(len(solutions), grid)
-    timed_snapshots = build_timed_snapshots(
+    timed_snapshots, controls = build_timed_snapshots(
         solutions,
         grids,
         sort_by_time=sort_by_time,
@@ -47,7 +47,7 @@ def write_discharge(
 
     written = {}
     if include_summary:
-        summary = build_discharge_summary_ids(timed_snapshots, metadata, times)
+        summary = build_discharge_summary_ids(timed_snapshots, metadata, times, puff_rates=controls[:, 0])
         entry.put(summary, metadata.occurrence)
         written["summary"] = build_written_ids_info(metadata, times)
         release_large_object(summary)
@@ -68,6 +68,7 @@ def write_discharge(
             metadata,
             grid_reference_paths=plasma_grid_reference_paths,
             sampled_snapshots=sampled_snapshots,
+            zeff_values=controls[:, 1],
         )
         entry.put(plasma, metadata.occurrence)
         written["plasma_profiles"] = build_written_ids_info(metadata, times)
@@ -87,7 +88,7 @@ def write_discharge(
     return written
 
 
-def build_discharge_summary_ids(timed_snapshots, metadata, times):
+def build_discharge_summary_ids(timed_snapshots, metadata, times, *, puff_rates=None):
     import imas
 
     _, first_snapshot, _ = timed_snapshots[0]
@@ -105,6 +106,11 @@ def build_discharge_summary_ids(timed_snapshots, metadata, times):
             workflow="time_dependent_discharge",
             description_prefix="Exported full discharge from SOLEDGE-HDG by hdg_postprocess.",
         )
+        if puff_rates is None:
+            puff_rates = _read_discharge_controls(timed_snapshots)[:, 0]
+        if np.isfinite(puff_rates).any():
+            summary.gas_injection_rates.total.value = puff_rates
+            summary.gas_injection_rates.total.source = "SOLEDGE-HDG physics/puff"
     finally:
         release_snapshot(first_solution, owned)
 
@@ -117,6 +123,7 @@ def build_discharge_plasma_profiles_ids(
     *,
     grid_reference_paths=None,
     sampled_snapshots=None,
+    zeff_values=None,
 ):
     import imas
 
@@ -164,7 +171,10 @@ def build_discharge_plasma_profiles_ids(
         populate_plasma_ggd(plasma.ggd[index], sampled, grid_index=index + 1)
 
     try:
-        set_constant_zeff(plasma, first_solution, count=len(timed_snapshots))
+        if zeff_values is None:
+            zeff_values = _read_discharge_controls(timed_snapshots)[:, 1]
+        if np.isfinite(zeff_values).any():
+            plasma.global_quantities.z_eff_resistive = zeff_values
 
         plasma.code.name = "SOLEDGE-HDG"
         plasma.code.repository = "hdg_postprocess"
@@ -290,14 +300,31 @@ def build_timed_snapshots(snapshots, grids, *, sort_by_time, time_getter):
                     "Full-discharge export expects snapshots to already be ordered in time. "
                     f"Snapshot {index} has time {time_value} s after {previous_time} s."
                 )
-            timed_snapshots.append((time_value, snapshot, grid))
+            timed_snapshots.append((time_value, snapshot, grid, _snapshot_controls(solution)))
             previous_time = time_value
         finally:
             release_snapshot(solution, owned)
 
     if sort_by_time:
         timed_snapshots.sort(key=lambda item: item[0])
-    return timed_snapshots
+    return [item[:3] for item in timed_snapshots], np.asarray([item[3] for item in timed_snapshots])
+
+
+def _snapshot_controls(solution):
+    physics = solution.parameters.get("physics", {})
+    return [float(np.asarray(physics[name]).item()) if name in physics else np.nan
+            for name in ("puff", "Zeff")]
+
+
+def _read_discharge_controls(timed_snapshots):
+    controls = []
+    for _, snapshot, _ in timed_snapshots:
+        solution, owned = load_snapshot(snapshot)
+        try:
+            controls.append(_snapshot_controls(solution))
+        finally:
+            release_snapshot(solution, owned)
+    return np.asarray(controls)
 
 
 def populate_discharge_equilibrium_grid(

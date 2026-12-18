@@ -96,7 +96,6 @@ def define_interpolators(solution):
     if solution.mesh.metadata.reference_element is None:
         raise ValueError("Please, provide reference element")
     if not solution.mesh.metadata.flags.element_locator_initialized:
-        print("Defining an element number mask")
         solution.mesh.geometry.element_locator
     glob_view = solution.views.glob
     if glob_view.equilibrium.qcyl is None:

@@ -18,7 +18,16 @@ dependencies = [
     "scipy",
     "matplotlib",
     "silx",
+    "h5py",
 ]
+
+[project.optional-dependencies]
+imas-input = ["f90nml>=1.4"]
+imas = ["imas-python[netcdf]>=2"]
+imas-dashboard = ["ipywidgets", "ipympl", "psutil"]
 
 [tool.setuptools]
 include-package-data = true
+
+[tool.setuptools.package-data]
+hdg_postprocess = ["data/triangulations_element/*.npy"]

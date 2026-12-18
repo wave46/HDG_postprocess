@@ -90,7 +90,6 @@ def recombine_full_solution(solution):
 
 def recombine_simple_full_solution(solution):
     if not solution.metadata.flags.combined_to_full:
-        print("Combining full solution first")
         recombine_full_solution(solution)
     glob_view = solution.views.glob
     simple_view = solution.views.simple
@@ -112,7 +111,6 @@ def recombine_simple_full_solution(solution):
 
 def recombine_boundary_solution(solution):
     if not solution.metadata.flags.combined_to_full:
-        print("Combining full solution first")
         recombine_full_solution(solution)
     if solution.mesh.boundary_state.connectivity is None:
         print("Combining boundary connectivity and info first")
@@ -176,7 +174,6 @@ def recombine_boundary_solution(solution):
 
 def calculate_in_gauss_points(solution):
     if not solution.metadata.flags.combined_to_full:
-        print("Combining full solution first")
         recombine_full_solution(solution)
     if solution.mesh.metadata.reference_element is None:
         raise ValueError("Please, provide reference element to the mesh")

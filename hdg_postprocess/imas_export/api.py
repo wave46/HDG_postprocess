@@ -1,10 +1,14 @@
+from dataclasses import replace
+import json
+from math import isfinite
 from pathlib import Path
 
-from .config import IMASExportMetadata
+from .common import rectangular_grid_metadata
+from .config import IMASExportMetadata, RectangularGrid2D
 from .discharge import write_discharge
 from .equilibrium import _plasma_grid_reference_path, build_equilibrium_ids, put_equilibrium
-from .plasma_profiles import put_plasma_profiles
-from .summary import put_summary
+from .plasma_profiles import build_plasma_profiles_ids, put_plasma_profiles
+from .summary import build_summary_ids, put_summary
 
 
 def solution_time_seconds(solution, *, allow_steady=False):
@@ -19,6 +23,47 @@ def solution_time_seconds(solution, *, allow_steady=False):
     if "Current_time" not in time_group or "time_scale" not in adim:
         return None
     return float(_as_python_scalar(time_group["Current_time"])) * float(_as_python_scalar(adim["time_scale"]))
+
+
+def append_solution_snapshot(entry, solution, metadata: IMASExportMetadata, grid: RectangularGrid2D):
+    """Append one completed HDG solution to an open IMAS Access Layer entry.
+
+    Use a single writer and the same rectangular grid for the run. Call in
+    increasing solver time order. Repeating the latest time is safe, including
+    after a write was interrupted between IDSs. Returns the IDS names appended.
+    """
+    seconds = solution_time_seconds(solution)
+    if seconds is None or not isfinite(seconds):
+        raise ValueError("A finite transient solver time is required for IMAS append.")
+    metadata = replace(metadata, time=seconds)
+    occurrence = metadata.occurrence
+    builders = {
+        "summary": lambda: build_summary_ids(solution, metadata),
+        "equilibrium": lambda: build_equilibrium_ids(solution, metadata, grid),
+        "plasma_profiles": lambda: build_plasma_profiles_ids(solution, metadata, grid),
+    }
+
+    pending = []
+    for name in builders:
+        if occurrence not in entry.list_all_occurrences(name):
+            pending.append(name)
+            continue
+        existing = entry.get(name, occurrence, lazy=True)
+        if name == "plasma_profiles":
+            saved_grid = json.loads(str(existing.code.parameters))
+            expected_grid = rectangular_grid_metadata(grid)
+            for key in ("grid_shape", "grid_r_range_m", "grid_z_range_m"):
+                if saved_grid.get(key) != expected_grid[key]:
+                    raise ValueError("Use the original rectangular grid when appending to an IMAS run.")
+        if len(existing.time) == 0 or seconds > float(existing.time[-1]):
+            pending.append(name)
+        elif seconds < float(existing.time[-1]):
+            raise ValueError(f"{name} already contains a later time than {seconds:.15g} s.")
+
+    slices = [(name, builders[name]()) for name in pending]
+    for _, ids in slices:
+        entry.put_slice(ids, occurrence)
+    return tuple(pending)
 
 
 def write_summary_netcdf(solution, path, metadata: IMASExportMetadata, *, file_mode="x"):
