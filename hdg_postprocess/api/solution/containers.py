@@ -63,6 +63,8 @@ class SourceSummaryState:
     external_heating_e_total: object = None
     external_heating_i_total: object = None
     ohmic_source_total: object = None
+    gaussian_heating_e_total: object = None
+    gaussian_heating_i_total: object = None
 
 
 @dataclass

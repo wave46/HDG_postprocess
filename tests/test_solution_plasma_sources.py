@@ -5,6 +5,7 @@ import pytest
 import scipy.io
 
 from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
+from hdg_postprocess.core.solution.gaussian_sources import calculate_gaussian_heating_totals
 from hdg_postprocess.core.solution.plasma_sources import (
     _impurity_cooling_factors_for_solution,
     ionization_ion_energy_fraction,
@@ -19,6 +20,62 @@ from hdg_postprocess.routines.atomic import (
 )
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def _gaussian_solution(physics, testcase=54):
+    vertices = np.array([[[2.0, 0.0], [2.5, 0.0], [5.1, 0.0], [2.0, 3.1]]])
+    volumes = np.array([[2.0, 3.0, 7.0, 11.0]])
+    return SimpleNamespace(
+        ndim=2,
+        parameters={
+            "physics": {"r_axis": 0.9, "z_axis": 0.1, **physics},
+            "switches": {"testcase": testcase}, "geometry": {"Major_radius": 1.8},
+            "adimensionalization": {"length_scale": 2.0, "density_scale": 10.0,
+                                     "mass_scale": 3.0, "speed_scale": 4.0, "time_scale": 5.0},
+        },
+        mesh=SimpleNamespace(
+            metadata=SimpleNamespace(flags=SimpleNamespace(gauss_volumes_initialized=True)),
+            derived_geometry=SimpleNamespace(vertices_gauss=vertices, gauss_volumes=volumes),
+        ),
+    )
+
+
+@pytest.mark.parametrize("testcase", [54, 62])
+def test_gaussian_heating_integrates_fixed_and_relative_centres(testcase):
+    solution = _gaussian_solution({"gaussian_sources": {
+        "dr_m": [0.2, 0.0, 0.0], "dz_m": [-0.2 if testcase == 54 else 0.0, 0.0, 0.0],
+        "sigmar_m": [1.0, 0.5, 1.0], "sigmaz_m": [1.0, 0.5, 1.0],
+        "r_center_m": [0.0, 2.5, 3.0], "z_center_m": [0.0, 0.0, 0.0],
+        "ion_power_W": [100.0, 0.0, 0.0], "electron_power_W": [200.0, 300.0, 0.0],
+        "neutral_particle_rate_s-1": [0.0, 0.0, 1e20],
+    }}, testcase=testcase)
+    first = (2.0 + 3.0 * np.exp(-0.25)) / (2 * np.pi**2 * 2.0)
+    second = (2.0 * np.exp(-1.0) + 3.0) / (2 * np.pi**2 * 2.5 * 0.5 * 0.5)
+    np.testing.assert_allclose(calculate_gaussian_heating_totals(solution),
+                               [100 * first, 200 * first + 300 * second])
+
+
+@pytest.mark.parametrize("normalized_power", [10.0, 1e-12])
+def test_legacy_gaussian_heating_uses_saved_scales_and_cutoff(normalized_power):
+    solution = _gaussian_solution({
+        "heating_power": normalized_power, "heating_dr": 0.1, "heating_dz": -0.1,
+        "heating_sigmar": 0.5, "heating_sigmaz": 0.5, "heating_ion_fraction": 0.25,
+    })
+    fraction = (2.0 + 3.0 * np.exp(-0.25)) / (2 * np.pi**2 * 2.0)
+    scale = 10.0 * 3.0 * 4.0**2 * 2.0**3 / 5.0
+    expected = normalized_power * scale * fraction * np.array([0.25, 0.75]) if normalized_power > 1e-10 else [0.0, 0.0]
+    np.testing.assert_allclose(calculate_gaussian_heating_totals(solution), expected)
+    assert calculate_gaussian_heating_totals(_gaussian_solution({"heating_power": normalized_power}, testcase=62)) is None
+
+
+def test_legacy_gaussian_heating_equation_fallback():
+    solution = _gaussian_solution({
+        "heating_power": 10.0, "heating_dr": 0.1, "heating_dz": -0.1,
+        "heating_sigmar": 0.5, "heating_sigmaz": 0.5, "heating_equation": 4,
+    })
+    ions, electrons = calculate_gaussian_heating_totals(solution)
+    assert ions == 0.0 and electrons > 0.0
+    assert calculate_gaussian_heating_totals(_gaussian_solution({})) is None
 
 
 def test_ionization_energy_fraction_prefers_saved_name_and_accepts_legacy_setting():

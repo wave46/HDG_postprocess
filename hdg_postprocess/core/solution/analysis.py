@@ -2,6 +2,7 @@ import numpy as np
 
 from hdg_postprocess.core.solution import preparation as prep_ops
 from hdg_postprocess.core.solution import boundary as boundary_ops
+from hdg_postprocess.core.solution.gaussian_sources import calculate_gaussian_heating_totals
 from hdg_postprocess.core.solution.impurity_radiation import get_impurity_radiation_metadata
 
 
@@ -60,6 +61,14 @@ def calculate_power_balance(solution):
     else:
         power_balance["total_heating"] = power_balance["ohmic_heating"]
 
+    if source_summary.gaussian_heating_i_total is not None:
+        power_balance["gaussian_heating_i"] = source_summary.gaussian_heating_i_total
+        power_balance["gaussian_heating_e"] = source_summary.gaussian_heating_e_total
+        power_balance["gaussian_heating"] = (
+            power_balance["gaussian_heating_i"] + power_balance["gaussian_heating_e"]
+        )
+        power_balance["total_heating"] += power_balance["gaussian_heating"]
+
     power_balance["ion_wall_loss"] = boundary_summary.ion_energy_sheath_loss_total
     power_balance["electron_wall_loss"] = boundary_summary.electron_energy_sheath_loss_total
     power_balance["total_wall_loss"] = power_balance["ion_wall_loss"] + power_balance["electron_wall_loss"]
@@ -102,6 +111,11 @@ def calculate_volumetric_sources(solution):
     source_summary.electron_gain_rec_total = np.sum(gauss_sources.electron_gain_rec * gauss_volumes)
     source_summary.ion_sink_rec_total = np.sum(gauss_sources.ion_sink_rec * gauss_volumes)
     source_summary.ion_sink_cx_total = np.sum(gauss_sources.ion_sink_cx * gauss_volumes)
+
+    gaussian_heating = calculate_gaussian_heating_totals(solution)
+    source_summary.gaussian_heating_i_total, source_summary.gaussian_heating_e_total = (
+        gaussian_heating if gaussian_heating is not None else (None, None)
+    )
 
     if "external_heating" in solution.parameters["physics"].keys():
         source_summary.external_heating_total = np.sum(gauss_sources.external_heating * gauss_volumes)

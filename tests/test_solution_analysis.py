@@ -66,6 +66,7 @@ def test_power_balance_sums_repeated_species(monkeypatch):
                 electron_sink_cooling_factor_total=14.0,
                 impurity_radiation_species_names=["N", "W", "N"],
                 impurity_radiation_total_by_species=[5.0, 7.0, 2.0],
+                gaussian_heating_i_total=None, gaussian_heating_e_total=None,
             ),
             boundary=SimpleNamespace(ion_energy_sheath_loss_total=0.0, electron_energy_sheath_loss_total=0.0),
         ),
@@ -73,6 +74,31 @@ def test_power_balance_sums_repeated_species(monkeypatch):
     balance = analysis_ops.calculate_power_balance(solution)
     assert balance["impurity_radiation_by_species"] == {"N": 7.0, "W": 7.0}
     assert sum(balance["impurity_radiation_by_species"].values()) == balance["electron_sink_cooling_factor"]
+
+
+def test_power_balance_adds_gaussian_and_file_based_heating(monkeypatch):
+    monkeypatch.setattr(analysis_ops, "calculate_volumetric_sources", lambda solution: None)
+    monkeypatch.setattr(analysis_ops, "calculate_power_losses_to_wall", lambda solution: None)
+    solution = SimpleNamespace(
+        parameters={"physics": {"external_heating_e": [], "external_heating_i": []}},
+        summary=SimpleNamespace(
+            sources=SimpleNamespace(
+                ohmic_source_total=20.0,
+                electron_sink_iz_total=0.0, electron_sink_rec_total=0.0, electron_gain_rec_total=0.0,
+                ion_gain_iz_total=0.0, ion_sink_rec_total=0.0, ion_sink_cx_total=0.0,
+                external_heating_e_total=3.0, external_heating_i_total=2.0,
+                gaussian_heating_i_total=7.0, gaussian_heating_e_total=11.0,
+            ),
+            boundary=SimpleNamespace(ion_energy_sheath_loss_total=1.0, electron_energy_sheath_loss_total=2.0),
+        ),
+    )
+    balance = analysis_ops.calculate_power_balance(solution)
+    assert balance["gaussian_heating_i"] == 7.0
+    assert balance["gaussian_heating_e"] == 11.0
+    assert balance["gaussian_heating"] == 18.0
+    assert balance["external_heating"] == 5.0
+    assert balance["total_heating"] == 43.0
+    assert balance["power_balance"] == 40.0
 
 
 @pytest.mark.parametrize("previous_summary", ["full", "parallel_heat", "boundary_subset"])

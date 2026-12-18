@@ -35,6 +35,13 @@ power["power_balance"]
 ```
 
 The recalculation integrates sources and wall losses from the written 2D fields.
+For solutions with prescribed Gaussian heating, `gaussian_heating_i`,
+`gaussian_heating_e` and `gaussian_heating` give the deposited powers in watts.
+They use the saved source positions, widths and nominal full-torus powers, with
+the solver's three-width cutoff and analytical normalization. Only the part
+inside the mesh contributes. Gaussian heating and file-based `external_heating`
+are included independently in `total_heating`.
+
 The solver's saved report comes from the previous Newton iterate, so a solution
 written before convergence can give different values. The reader uses embedded
 reference tables and atomic fits when available. For older solutions or to apply
