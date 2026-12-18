@@ -173,7 +173,10 @@ def _snapshot_profiles(seconds, profiles, solution, fields):
     figure, axes = _panels(len(fields))
     transport_axes, transport_fields = [], []
     has_transport = solution is not None and solution.transport_1d.available
-    derived = (solution.transport_1d.derived_profiles() if has_transport
+    has_reduced_profiles = has_transport and all(
+        getattr(solution.transport_1d, name) is not None for name in ("U_fs", "Q_rad_fs", "shell_weight")
+    )
+    derived = (solution.transport_1d.derived_profiles() if has_reduced_profiles
                and any(key in _FIELDS and _FIELDS[key][3] is not None for key in fields) else {})
     for ax, key in zip(axes, fields):
         if key in _TRANSPORT:

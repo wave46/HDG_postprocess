@@ -70,16 +70,20 @@ def _evaluate_coefficients(solution, rho, regions, *, dimensional=False, effecti
     result = {"rho_grid": np.asarray(rho, dtype=float).copy()}
     params = solution.transport_1d.params
     included = _included_regions(params, regions) if effective else None
+    operation = _param_text(params, "profile_operation", "") if effective else ""
+    if operation not in ("", "add", "replace"):
+        raise ValueError(f"Unknown profile_operation: {operation}")
     for key in _COEFFICIENT_KEYS:
         if key not in raw:
             continue
         values = _project_profile_values(raw["rho_grid"], raw[key], rho)
         if effective:
-            values = np.where(rho <= _MODEL_TOL, 0.0, values)
+            if not operation:
+                values = np.where(rho <= _MODEL_TOL, 0.0, values)
             if key == "vpinch_fs":
-                values = _pinch_velocity(params, rho, included, values)
+                values = np.zeros_like(values) if operation else _pinch_velocity(params, rho, included, values)
             else:
-                values = _background_diffusion(solution, key, rho, values, included)
+                values = _background_diffusion(solution, key, rho, values, included, operation)
                 values = _band_diffusion(params, key, rho, regions, values)
                 values = _far_sol_diffusion(params, key, rho, regions, values)
         result[key] = _dimensionalize(solution, key, values) if dimensional else values
@@ -96,10 +100,7 @@ def _pinch_velocity(params, rho, included, values):
 
 
 def _included_regions(params, regions):
-    policy = np.asarray(params.get("transport_region_policy", "legacy_all_regions")).reshape(-1)[0]
-    if isinstance(policy, bytes):
-        policy = policy.decode()
-    policy = str(policy).strip()
+    policy = _param_text(params, "transport_region_policy", "legacy_all_regions")
     if policy == "legacy_all_regions":
         return np.ones(np.shape(regions), dtype=bool)
     if policy == "core_and_main_sol":
@@ -109,7 +110,7 @@ def _included_regions(params, regions):
     raise ValueError(f"Unknown transport_region_policy: {policy}")
 
 
-def _background_diffusion(solution, key, rho, modeled, included):
+def _background_diffusion(solution, key, rho, modeled, included, operation):
     params, physics = solution.transport_1d.params, solution.parameters["physics"]
     background_key, floor_key = _DIFFUSION_BACKGROUNDS[key]
     background = float(np.asarray(physics[background_key]).reshape(-1)[0]) + np.zeros_like(rho)
@@ -119,6 +120,11 @@ def _background_diffusion(solution, key, rho, modeled, included):
         local_rho = np.where(rho < imported_rho[0], imported_rho[0] + 1e-10, rho)
         local_rho = np.where(rho > imported_rho[-1], imported_rho[-1] - 1e-10, local_rho)
         background += _project_profile_values(imported_rho, physics[background_key + "_1D"], local_rho)
+    if operation:
+        # Prescribed tables are evaluated at the axis and clamp at both endpoints.
+        # The solver applies them directly, without the calculated model's floors or blend.
+        prescribed = background + modeled if operation == "add" else modeled
+        return np.where(included, prescribed, background)
     weight = np.where(included, _edge_cutoff(
         np.maximum(rho, 0.0), _param_scalar(params, "rho_diffusion_model_max", 1.0),
         _param_scalar(params, "rho_blend_width", 0.0)), 0.0)
@@ -307,6 +313,13 @@ def _param_scalar(params, name, default):
     if value is default:
         return float(default)
     return float(np.asarray(value).reshape(-1)[0])
+
+
+def _param_text(params, name, default):
+    value = np.asarray(params.get(name, default)).reshape(-1)[0]
+    if isinstance(value, bytes):
+        value = value.decode()
+    return str(value).strip()
 
 
 def _normalize_projection_view(view):

@@ -20,6 +20,31 @@ def test_line_density_available_without_feedback(tmp_path):
     np.testing.assert_array_equal(traces["Line density"][1], [1e19])
 
 
+def test_prescribed_transport_dashboard_uses_sampled_plasma_profiles():
+    import matplotlib.pyplot as plt
+
+    def average(field, rho, *, width):
+        assert field == "n"
+        return np.full_like(rho, 1e19)
+
+    def transport_profiles(*, coefficients, axes, **kwargs):
+        assert coefficients == ["d_fs"]
+        axes[0].plot([0., 1.], [2., 4.], **kwargs)
+
+    solution = SimpleNamespace(
+        transport_1d=SimpleNamespace(available=True, U_fs=None, Q_rad_fs=None, shell_weight=None),
+        metadata=SimpleNamespace(indices=SimpleNamespace(physical={b"rho": 0})),
+        flux_surface=SimpleNamespace(average=average),
+        plot=SimpleNamespace(transport_profiles=transport_profiles),
+    )
+    figure = imas_dashboard._snapshot_profiles(0., (), solution, ["n", "d_fs"])
+    try:
+        np.testing.assert_array_equal(figure.axes[0].lines[0].get_ydata(), np.full(48, 1e19))
+        np.testing.assert_array_equal(figure.axes[1].lines[0].get_ydata(), [2., 4.])
+    finally:
+        plt.close(figure)
+
+
 def test_legacy_mouse_messages_still_select_dashboard_time(monkeypatch):
     pytest.importorskip("ipympl")
     monkeypatch.setattr(imas_dashboard, "frame_figures", lambda *args, **kwargs: ())

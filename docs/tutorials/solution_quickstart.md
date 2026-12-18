@@ -137,6 +137,10 @@ Effective coefficients follow solver order: parameter-file and imported
 background, modeled interpolation/floors/blending under its topology policy,
 then the prescribed band and far-SOL/PFR minimum. Saved `band_rho`, `far_sol_rho`
 and `far_sol_pfr_rho` resolve OMP inputs without recomputing the equilibrium map.
+For `transport_model='prescribed'`, the saved table is interpolated with clamped
+endpoints, including the magnetic axis. `profile_operation='add'` adds it to the
+background, while `'replace'` sets the coefficient directly in the selected regions.
+The band and far-SOL/PFR minimum are applied afterwards.
 The scalar pinch includes its window, region policy and whether any equations
 receive it; `params.pinch_equations` identifies those equations. Diffusion is the
 perpendicular coefficient; isotropic additions and numerical stabilization are

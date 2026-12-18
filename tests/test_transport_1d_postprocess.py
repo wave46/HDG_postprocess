@@ -256,6 +256,29 @@ def test_raw_interpolation_precedes_floor_and_imported_background():
     np.testing.assert_allclose(sol.transport_1d.profile("d_fs", rho=[.5], effective=False, dimensional=False), [5.])
 
 
+@pytest.mark.parametrize("operation,expected", [
+    ("add", [12., 13., 14.]), ("replace", [2., 3., 4.]),
+])
+def test_prescribed_transport_uses_table_at_axis_and_beyond_edge(operation, expected):
+    sol = _make_transport_solution([{
+        "profiles": {"rho_grid": [0., 1.]},
+        "coefficients": {"d_fs": [2., 4.], "vpinch_fs": [0., 0.]},
+        "params": {"transport_model": [b"prescribed"], "profile_operation": [operation.encode()],
+                   "transport_region_policy": [b"legacy_all_regions"],
+                   "diff_n_min": 5., "rho_diffusion_model_max": .6, "rho_blend_width": .2},
+    }])
+    rho = [0., .5, 1.2]
+    result = sol.transport_1d.effective_profiles(rho=rho, dimensional=False)
+    np.testing.assert_allclose(result["d_fs"], expected)
+    np.testing.assert_array_equal(result["vpinch_fs"], [0., 0., 0.])
+    np.testing.assert_allclose(sol.transport_1d.profile("d_fs", rho=rho), np.asarray(expected) * 8.)
+    np.testing.assert_allclose(sol.transport_1d.profile("d_fs", rho=rho, effective=False, dimensional=False),
+                               [2., 3., 4.])
+    sol.raw.transport_1d[0]["params"]["transport_region_policy"] = "core_only"
+    np.testing.assert_allclose(sol.transport_1d.profile("d_fs", rho=rho, region="private_flux",
+                                                      dimensional=False), [10., 10., 10.])
+
+
 @pytest.mark.parametrize("view", ["simple", "full"])
 def test_mesh_projection_uses_saved_rho_and_region_ids(view):
     sol = _shaped_solution()
