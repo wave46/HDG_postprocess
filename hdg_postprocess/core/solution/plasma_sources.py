@@ -40,6 +40,7 @@ def _calculate_ohmic_view(solution, view):
     view.sources.ohmic_source = calculate_ohmic_source_cons(
         state, jtor, physics["Mref"], adim["mass_scale"], adim["density_scale"],
         adim["length_scale"], adim["time_scale"], physics["ohmic_coeff"], physics["Zeff"],
+        temperature_scale=adim["temperature_scale"],
     )
 
 

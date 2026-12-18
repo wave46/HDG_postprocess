@@ -35,6 +35,9 @@ power["power_balance"]
 ```
 
 The recalculation integrates sources and wall losses from the written 2D fields.
+Reconstructed Ohmic heating uses the current solver's smooth suppression for
+electron temperatures from 0.1 to 1 eV, with zero heating at or below 0.1 eV.
+This applies the current source model when recalculating a historical solution too.
 For solutions with prescribed Gaussian heating, `gaussian_heating_i`,
 `gaussian_heating_e` and `gaussian_heating` give the deposited powers in watts.
 They use the saved source positions, widths and nominal full-torus powers, with

@@ -7,6 +7,7 @@ import scipy.io
 from hdg_postprocess.core.solution.impurity_radiation import normalize_impurity_radiation_metadata
 from hdg_postprocess.core.solution.gaussian_sources import calculate_gaussian_heating_totals
 from hdg_postprocess.core.solution.plasma_sources import (
+    _calculate_ohmic_view,
     _impurity_cooling_factors_for_solution,
     ionization_ion_energy_fraction,
 )
@@ -18,8 +19,36 @@ from hdg_postprocess.routines.atomic import (
     calculate_iz_rate_cons,
     saved_hydrogen_atomic_parameters,
 )
+from hdg_postprocess.routines.plasma import calculate_ohmic_source_cons
 
 from helpers import generate_baselines, load_baseline, require_scenario_data, scenario_map
+
+
+def test_ohmic_source_matches_solver_cold_temperature_safeguard():
+    temperature_scale, mref = 100.0, 2.0
+    temperature = np.array([0.05, 0.1, 0.55, 1.0, 2.0, -0.5, 0.0, 2.0])
+    density = np.array([1., 1., 2., 1., 3., 1., 0., -1.])
+    state = np.zeros((2, 4, 4))
+    state[..., 0] = density.reshape(2, 4)
+    state[..., 3] = (1.5 * mref * (temperature / temperature_scale) * density).reshape(2, 4)
+    current = np.full((2, 4), 3.0)
+    physics = {"Mref": mref, "Zeff": 2.0, "ohmic_coeff": 0.5}
+    adim = {"temperature_scale": temperature_scale, "mass_scale": 2.0,
+            "density_scale": 4.0, "length_scale": 3.0, "time_scale": 2.0}
+    solution = SimpleNamespace(parameters={"physics": physics, "adimensionalization": adim})
+    view = SimpleNamespace(solution=SimpleNamespace(conservative=state),
+                           equilibrium=SimpleNamespace(jtor=current), sources=SimpleNamespace())
+    coefficient = 2.0 * 0.5 * 4.0 * 2.0 * 3.0**2 / 2.0**3 * 3.0**2
+    expected = np.zeros(8)
+    expected[2:5] = coefficient / (temperature[2:5] / temperature_scale)**1.5 * [0.5, 1.0, 1.0]
+    with np.errstate(divide="raise", invalid="raise"):
+        _calculate_ohmic_view(solution, view)
+    np.testing.assert_allclose(view.sources.ohmic_source.ravel(), expected)
+
+    # Keep the existing standalone call with no temperature scale usable.
+    original = calculate_ohmic_source_cons(state.reshape(-1, 4)[:5], 3.0, mref,
+                                          2.0, 4.0, 3.0, 2.0, 0.5, 2.0)
+    np.testing.assert_allclose(original, coefficient / (temperature[:5] / temperature_scale)**1.5)
 
 
 def _gaussian_solution(physics, testcase=54):

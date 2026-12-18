@@ -112,14 +112,29 @@ def calculate_plasma_resistivity_cons(solutions,Mref,mD,n0,L0,t0,ohmic_coef,Zeff
     temperature = 2 / 3 / Mref * solutions[..., 3] / solutions[..., 0]
     return Zeff * ohmic_coef * n0 * mD * L0**2 / t0**3 / temperature ** (3 / 2)
 
-def calculate_ohmic_source_cons(solutions,jtor,Mref,mD,n0,L0,t0,ohmic_coef,Zeff):
-    """
-    calculates phmic heating source resistivity based on conservatives values
-    """
+def calculate_ohmic_source_cons(solutions, jtor, Mref, mD, n0, L0, t0, ohmic_coef, Zeff,
+                                *, temperature_scale=None):
+    """Calculate Ohmic heating, including the solver's cold-plasma safeguard.
 
+    Supply the temperature scale in eV to apply the current solver law. Calls
+    without that scale retain the original unregularized formula.
+    """
+    if temperature_scale is None:
+        eta = calculate_plasma_resistivity_cons(solutions, Mref, mD, n0, L0, t0, ohmic_coef, Zeff)
+        return eta * jtor**2
 
-    eta = calculate_plasma_resistivity_cons(solutions,Mref,mD,n0,L0,t0,ohmic_coef,Zeff)
-    return eta*jtor**2
+    density = solutions[..., 0]
+    energy = solutions[..., 3]
+    energy_per_density_off = 1.5 * Mref * (0.1 / temperature_scale)
+    energy_per_density_full = 1.5 * Mref * (1.0 / temperature_scale)
+    active = (density > 0) & (energy > density * energy_per_density_off)
+    source = np.zeros_like(density, dtype=float)
+    eta = calculate_plasma_resistivity_cons(solutions[active], Mref, mD, n0, L0, t0, ohmic_coef, Zeff)
+    transition = np.clip((energy[active] / density[active] - energy_per_density_off)
+                         / (energy_per_density_full - energy_per_density_off), 0.0, 1.0)
+    weight = transition**2 * (3.0 - 2.0 * transition)
+    source[active] = eta * np.broadcast_to(jtor, density.shape)[active]**2 * weight
+    return source
 
 def calculate_variable_cons(solutions,variable,adimensionalization,cons_idx,physics=None,gradients=None,
                             dnn_params=None,atomic_parameters=None):
