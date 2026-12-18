@@ -1,14 +1,34 @@
 import numpy as np
 
+try:
+    from hdg_postprocess.routines._interpolators_fast import (
+        evaluate_many_cached as _fast_evaluate_many_cached,
+        orthopoly2d_deriv_xieta_scalar as _fast_orthopoly2d_deriv_xieta,
+        orthopoly2d_scalar as _fast_orthopoly2d,
+    )
+except ImportError:
+    _fast_evaluate_many_cached = None
+    _fast_orthopoly2d_deriv_xieta = None
+    _fast_orthopoly2d = None
+
 class SoledgeHDG2DInterpolator():
 
-
-
-    def __init__(self,vertex_coords,vertex_data,connectivity,element_number,
-                    reference_element_coordinates,element_type,p_order,limit=True,default_value=0):
+    def __init__(
+        self,
+        vertex_coords,
+        vertex_data,
+        connectivity,
+        element_number,
+        reference_element_coordinates,
+        element_type,
+        p_order,
+        limit=True,
+        default_value=0,
+    ):
         """
         in case of triangles reference element coordinates in 2D
-        in case of quadrilaterals reference element coordinates in 1D
+        For quadrilaterals, pass the 2D reference nodes to recover the local node
+        ordering. The legacy 1D coordinates use the bundled ordering tables.
         """
 
         self._connectivity = connectivity
@@ -16,74 +36,92 @@ class SoledgeHDG2DInterpolator():
         self._vertex_coords = vertex_coords
         self._element_number = element_number
         self._reference_element_coordinates = reference_element_coordinates
-        self._vandermonde = Vandermonde_LP (p_order, reference_element_coordinates)
+        basis_coordinates = reference_element_coordinates
+        self._quad_node_order = None
+        if element_type == "quadrilateral" and basis_coordinates.shape[1] == 2:
+            self._quad_node_order = np.lexsort((basis_coordinates[:, 0], basis_coordinates[:, 1]))
+            ordered_nodes = basis_coordinates[self._quad_node_order]
+            nodes_per_axis = p_order + 1
+            edge_nodes = ordered_nodes[:nodes_per_axis, 0]
+            if (
+                ordered_nodes.shape[0] != nodes_per_axis**2
+                or not np.allclose(ordered_nodes[:, 0], np.tile(edge_nodes, nodes_per_axis))
+                or not np.allclose(ordered_nodes[:, 1], np.repeat(edge_nodes, nodes_per_axis))
+            ):
+                raise ValueError("Quadrilateral reference nodes must form a tensor-product grid.")
+            basis_coordinates = edge_nodes[:, None]
+        self._vandermonde = Vandermonde_LP(p_order, basis_coordinates)
         self._inv_vandermonde = np.linalg.inv(self._vandermonde)
         self._limit = limit
-        self._default_value =  default_value
+        self._default_value = default_value
         self._p_order = p_order
         self._element_type = element_type
-        #self._hashed_points = []
         self._hashed_shape_functions = {}
         self._hashed_element = {}
+        self._hashed_shape_functions_dx = {}
+        self._hashed_shape_functions_dy = {}
 
-
-    def evaluate(self,x,y):
-        result = 0
-
-        if (x,y) in self._hashed_shape_functions.keys():
-            if self._hashed_element[(x,y)]==-1:
+    def evaluate(self, x, y):
+        key = (x, y)
+        hashed_shape_functions = self._hashed_shape_functions
+        try:
+            shape_functions = hashed_shape_functions[key]
+            element_number = self._hashed_element[key]
+        except KeyError:
+            element_number = self._cache_miss_value(x, y, key)
+            if element_number == -1:
                 return self._default_value
-            else: 
-                shape_functions = self._hashed_shape_functions[(x,y)]
-                element_data = self._vertex_data[self._hashed_element[(x,y)],:]
-                result = np.dot(shape_functions,element_data)
-            return result
-        else:
-            element_number = int(self._element_number(x,y))
-            self._hashed_element[(x,y)] = element_number
-            if (element_number==-1):
-                self._hashed_shape_functions[(x,y)] = [0]              
-                if self._limit:            
-                    raise ValueError("Requested value outside mesh bounds.")
-                else:
-                    return self._default_value
-            else:
-                # get element vertces coordinates
-                element_vertices = self._vertex_coords[self._connectivity[element_number,:]]
-                #transition to element local coordinates
-                xieta = xieta_element_precise(x, y, element_vertices,self._p_order,self._inv_vandermonde,self._element_type)
-                #calculating shape functions
-                if self._element_type == 'triangle':
-                    shape_functions = orthopoly2D(xieta[0], xieta[1], self._p_order) @ self._inv_vandermonde
-                elif self._element_type == 'quadrilateral':
-                    shape_functions = shapefunctions_quads(xieta[0], xieta[1], self._p_order,self._inv_vandermonde)
-                    shape_functions = shape_functions[:,0]
-                self._hashed_shape_functions[(x,y)] =shape_functions
-                #get data in element vertices
-                element_data = self._vertex_data[element_number,:]
+            shape_functions = hashed_shape_functions[key]
+        if element_number == -1:
+            return self._default_value
+        element_data = self._vertex_data[element_number, :]
+        return np.dot(shape_functions, element_data)
 
-                #getting value in point with shape functiosn
-                result = np.dot(shape_functions,element_data)
+    def gradient(self, x, y):
+        """
+        calculates gradient with the gradients of shape functions
+        using its own hash
+        """
+        key = (x, y)
+        hashed_shape_functions_dx = self._hashed_shape_functions_dx
+        hashed_shape_functions_dy = self._hashed_shape_functions_dy
+        try:
+            shape_functions_dx = hashed_shape_functions_dx[key]
+            shape_functions_dy = hashed_shape_functions_dy[key]
+            element_number = self._hashed_element[key]
+        except KeyError:
+            element_number = self._cache_miss_gradient(x, y, key)
+            if element_number == -1:
+                return np.array([0.0, 0.0])
+            shape_functions_dx = hashed_shape_functions_dx[key]
+            shape_functions_dy = hashed_shape_functions_dy[key]
+        if element_number == -1:
+            return np.array([0.0, 0.0])
+        element_data = self._vertex_data[element_number, :]
+        return np.array((np.dot(shape_functions_dx, element_data), np.dot(shape_functions_dy, element_data)))
 
-                return result
-            
-    def __getstate__(self):
-        return self._vertex_data, self._element_number, self._limit, self._default_value
-    
-    def __setstate__(self, state):
-        self._vertex_data, self._element_number, self._limit, self._default_value = state
-
-    def __reduce__(self):
-        return self.__new__, (self.__class__, ), self.__getstate__()
-
-    def __call__(self,x,y):
+    def __call__(self, x, y):
         """
         Calculates interpolateion in given point (R,Z)
         """
-        return self.evaluate(x,y)
+        return self.evaluate(x, y)
+
+    def evaluate_many(self, x_values, y_values):
+        """Evaluate the interpolator on a batch of points."""
+
+        x_array = np.asarray(x_values, dtype=np.float64).reshape(-1)
+        y_array = np.asarray(y_values, dtype=np.float64).reshape(-1)
+        if x_array.shape != y_array.shape:
+            raise ValueError("x_values and y_values must have the same shape")
+        if _fast_evaluate_many_cached is not None:
+            return _fast_evaluate_many_cached(self, x_array, y_array)
+        result = np.empty_like(x_array, dtype=np.float64)
+        for index, (x_value, y_value) in enumerate(zip(x_array, y_array)):
+            result[index] = self.evaluate(float(x_value), float(y_value))
+        return result
 
     @classmethod
-    def instance(cls,instance,vertex_data=None,limit=None,default_value=None):
+    def instance(cls, instance, vertex_data=None, limit=None, default_value=None):
         m = SoledgeHDG2DInterpolator.__new__(SoledgeHDG2DInterpolator)
         m._element_number = instance._element_number
         m._connectivity = instance._connectivity
@@ -93,8 +131,11 @@ class SoledgeHDG2DInterpolator():
         m._inv_vandermonde = instance._inv_vandermonde
         m._p_order = instance._p_order
         m._element_type = instance._element_type
+        m._quad_node_order = instance._quad_node_order
 
         m._hashed_shape_functions = instance._hashed_shape_functions
+        m._hashed_shape_functions_dx = instance._hashed_shape_functions_dx
+        m._hashed_shape_functions_dy = instance._hashed_shape_functions_dy
         m._hashed_element = instance._hashed_element
 
         # do we have replacement vertex data?
@@ -119,98 +160,185 @@ class SoledgeHDG2DInterpolator():
         
         return m
 
+    def __getstate__(self):
+        return self._vertex_data, self._element_number, self._limit, self._default_value
+    
+    def __setstate__(self, state):
+        self._vertex_data, self._element_number, self._limit, self._default_value = state
+
+    def __reduce__(self):
+        return self.__new__, (self.__class__, ), self.__getstate__()
+
+    def _cache_miss(self, x, y, key):
+        return self._cache_miss_common(x, y, key, cache_gradients=True)
+
+    def _cache_miss_value(self, x, y, key):
+        return self._cache_miss_common(x, y, key, cache_gradients=False)
+
+    def _cache_miss_gradient(self, x, y, key):
+        return self._cache_miss_common(x, y, key, cache_gradients=True)
+
+    def _cache_miss_common(self, x, y, key, *, cache_gradients):
+        element_number = int(self._element_number(x, y))
+        self._hashed_element[key] = element_number
+        if element_number == -1:
+            self._hashed_shape_functions[key] = [0]
+            if self._limit:
+                raise ValueError("Requested value outside mesh bounds.")
+            return -1
+
+        shape_functions, shape_functions_dx, shape_functions_dy = self._compute_shape_data(x, y, element_number)
+        self._hashed_shape_functions[key] = shape_functions
+        if cache_gradients:
+            self._hashed_shape_functions_dx[key] = shape_functions_dx
+            self._hashed_shape_functions_dy[key] = shape_functions_dy
+        return element_number
+
+    def _compute_shape_data(self, x, y, element_number):
+        element_vertices = self._vertex_coords[self._connectivity[element_number, :]]
+        inv_vandermonde = self._inv_vandermonde
+        p_order = self._p_order
+        element_type = self._element_type
+        xieta = xieta_element_precise(
+            x,
+            y,
+            element_vertices,
+            p_order,
+            inv_vandermonde,
+            element_type,
+            self._quad_node_order,
+        )
+        if element_type == "triangle":
+            if _fast_orthopoly2d_deriv_xieta is not None:
+                p, pdx, pdy = _fast_orthopoly2d_deriv_xieta(xieta[0], xieta[1], p_order)
+            else:
+                p, pdx, pdy = orthopoly2D_deriv_xieta(xieta[0], xieta[1], p_order)
+            shape_functions = p @ inv_vandermonde
+            Nx = pdx @ inv_vandermonde
+            Ny = pdy @ inv_vandermonde
+        elif element_type == "quadrilateral":
+            shape_data = shapefunctions_quads(xieta[0], xieta[1], p_order, inv_vandermonde, self._quad_node_order)
+            shape_functions = shape_data[:, 0]
+            Nx = shape_data[:, 1]
+            Ny = shape_data[:, 2]
+        else:
+            raise ValueError(f"Unsupported element type: {element_type!r}")
+
+        x_vertices = element_vertices[:, 0]
+        y_vertices = element_vertices[:, 1]
+        # J has reference-coordinate rows and physical-coordinate columns:
+        # [[dx/dxi, dy/dxi], [dx/deta, dy/deta]]. Thus grad_xy = J^-1 grad_xieta.
+        j00 = Nx @ x_vertices
+        j01 = Nx @ y_vertices
+        j10 = Ny @ x_vertices
+        j11 = Ny @ y_vertices
+        det_j = j00 * j11 - j01 * j10
+        inv_j00 = j11 / det_j
+        inv_j01 = -j01 / det_j
+        inv_j10 = -j10 / det_j
+        inv_j11 = j00 / det_j
+        shape_functions_dx = inv_j00 * Nx + inv_j01 * Ny
+        shape_functions_dy = inv_j10 * Nx + inv_j11 * Ny
+        return shape_functions, shape_functions_dx, shape_functions_dy
+
 def xieta_element (x,y,vertices_element,eltype):
     # find local element coordinates xi, eta
     # todo simplified so far (straight triangles)
-    J = np.zeros([2,2])
-    invJ = np.zeros([2,2])
-    xieta = np.zeros(2, dtype = np.float64, order = 'C')
-
     if eltype == 'triangle':
         #compute jacobian
-        J[0,0] = (vertices_element[1,0]-vertices_element[0,0])/2
-        J[0,1] = (vertices_element[1,1]-vertices_element[0,1])/2  
-        J[1,0] = (vertices_element[2,0]-vertices_element[0,0])/2
-        J[1,1] = (vertices_element[2,1]-vertices_element[0,1])/2
+        j00 = (vertices_element[1,0]-vertices_element[0,0])/2
+        j01 = (vertices_element[1,1]-vertices_element[0,1])/2  
+        j10 = (vertices_element[2,0]-vertices_element[0,0])/2
+        j11 = (vertices_element[2,1]-vertices_element[0,1])/2
         auxx = x - (vertices_element[1,0]+vertices_element[2,0])/2
         auxy = y - (vertices_element[1,1]+vertices_element[2,1])/2
 
         
     elif eltype == 'quadrilateral':
         #compute jacobian
-        J[0,0] = vertices_element[1,0]+vertices_element[2,0]-vertices_element[0,0]-vertices_element[3,0]
-        J[0,1] = vertices_element[1,1]+vertices_element[2,1]-vertices_element[0,1]-vertices_element[3,1]
-        J[1,0] = vertices_element[2,0]+vertices_element[3,0]-vertices_element[1,0]-vertices_element[0,0]
-        J[1,1] = vertices_element[2,1]+vertices_element[3,1]-vertices_element[1,1]-vertices_element[0,1]
-        J /= 4
+        j00 = (vertices_element[1,0]+vertices_element[2,0]-vertices_element[0,0]-vertices_element[3,0]) / 4
+        j01 = (vertices_element[1,1]+vertices_element[2,1]-vertices_element[0,1]-vertices_element[3,1]) / 4
+        j10 = (vertices_element[2,0]+vertices_element[3,0]-vertices_element[1,0]-vertices_element[0,0]) / 4
+        j11 = (vertices_element[2,1]+vertices_element[3,1]-vertices_element[1,1]-vertices_element[0,1]) / 4
         auxx = x - 0.25*(vertices_element[1,0]+vertices_element[2,0]+vertices_element[0,0]+vertices_element[3,0])
         auxy = y - 0.25*(vertices_element[1,1]+vertices_element[2,1]+vertices_element[0,1]+vertices_element[3,1])
 
     #inverse matrix
-    detJ = J[0,0]*J[1,1]-J[0,1]*J[1,0]
-    invJ[0,0] = J[1,1]/detJ
-    invJ[0,1] = -1*J[1,0]/detJ
-    invJ[1,0] = -1*J[0,1]/detJ
-    invJ[1,1] = J[0,0]/detJ
+    detJ = j00*j11-j01*j10
+    inv_j00 = j11/detJ
+    inv_j01 = -j10/detJ
+    inv_j10 = -j01/detJ
+    inv_j11 = j00/detJ
     #compute coordinates
-    xieta[0] = auxx*invJ[0,0] + auxy*invJ[0,1]
-    xieta[1] = auxx*invJ[1,0] + auxy*invJ[1,1]
-    return xieta  
+    return np.array(
+        [
+            auxx*inv_j00 + auxy*inv_j01,
+            auxx*inv_j10 + auxy*inv_j11,
+        ],
+        dtype=np.float64,
+    )  
 
 
-def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype):
+def xieta_element_precise (x,y,vertices_element,p_order,inv_vandermonde,eltype,quad_node_order=None):
     # find local element coordinates xi, eta
     # todo simplified so far (straight triangles)
     tol = 1e-8
     maxit = 100
-    invJ = np.zeros([2,2])
-    J = np.zeros([2,2])
-    xieta0 = np.zeros(2, dtype = np.float64, order = 'C')
-
-    #first, try supposing that element is straight
-
+    scale = tol*np.sqrt(x**2+y**2)+1e-14
+    x_vertices = vertices_element[:,0]
+    y_vertices = vertices_element[:,1]
     xieta0 = xieta_element(x,y,vertices_element,eltype)
     # back projection
     if eltype == 'triangle':
-        [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
+        if _fast_orthopoly2d is not None:
+            [x_back,y_back] = (_fast_orthopoly2d(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
+        else:
+            [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
     elif eltype == 'quadrilateral':
-        shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)
+        shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
         [x_back,y_back] = shape_functions[:,0]@vertices_element
-    if np.sqrt(((x_back-x)**2+(y_back-y)**2))<tol*np.sqrt(x**2+y**2)+1e-14:
+    if np.hypot(x_back-x, y_back-y) < scale:
         return xieta0
     else:
         for i in range(maxit):
-            if np.sqrt(((x_back-x)**2+(y_back-y)**2))<tol*np.sqrt(x**2+y**2)+1e-14:
+            if np.hypot(x_back-x, y_back-y) < scale:
                 return xieta0
             if eltype == 'triangle':
-                _,dp_dxi,dp_deta = orthopoly2D_deriv_xieta(xieta0[0], xieta0[1],p_order)
+                if _fast_orthopoly2d_deriv_xieta is not None:
+                    _,dp_dxi,dp_deta = _fast_orthopoly2d_deriv_xieta(xieta0[0], xieta0[1], p_order)
+                else:
+                    _,dp_dxi,dp_deta = orthopoly2D_deriv_xieta(xieta0[0], xieta0[1],p_order)
                 Nx = (dp_dxi@inv_vandermonde)
                 Ny = (dp_deta@inv_vandermonde)
             elif eltype == 'quadrilateral':
-                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)                
+                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
                 Nx = shape_functions[:,1]
                 Ny = shape_functions[:,2]
-            J[0,0] = Nx@vertices_element[:,0]
-            J[1,0] = Ny@vertices_element[:,0]
-            J[0,1] = Nx@vertices_element[:,1]
-            J[1,1] = Ny@vertices_element[:,1]
+            j00 = Nx@x_vertices
+            j10 = Ny@x_vertices
+            j01 = Nx@y_vertices
+            j11 = Ny@y_vertices
             # inverse matrix
-            detJ = J[0,0]*J[1,1]-J[0,1]*J[1,0]
-            invJ[0,0] = J[1,1]/detJ
-            invJ[0,1] = -1*J[1,0]/detJ
-            invJ[1,0] = -1*J[0,1]/detJ
-            invJ[1,1] = J[0,0]/detJ
+            detJ = j00*j11-j01*j10
+            inv_j00 = j11/detJ
+            inv_j01 = -j10/detJ
+            inv_j10 = -j01/detJ
+            inv_j11 = j00/detJ
 
-            rhs = np.array([x-x_back,y-y_back])[None].T
-            
-            xieta0 = xieta0+((invJ@rhs).T)[0]
+            rhs0 = x-x_back
+            rhs1 = y-y_back
+            xieta0[0] = xieta0[0] + inv_j00 * rhs0 + inv_j01 * rhs1
+            xieta0[1] = xieta0[1] + inv_j10 * rhs0 + inv_j11 * rhs1
             if eltype == 'triangle':
-                [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
+                if _fast_orthopoly2d is not None:
+                    [x_back,y_back] = (_fast_orthopoly2d(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
+                else:
+                    [x_back,y_back] = (orthopoly2D(xieta0[0], xieta0[1], p_order)@inv_vandermonde)@ vertices_element
             elif eltype == 'quadrilateral':
-                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order,inv_vandermonde)
+                shape_functions = shapefunctions_quads(xieta0[0], xieta0[1], p_order, inv_vandermonde, quad_node_order)
                 [x_back,y_back] = shape_functions[:,0]@vertices_element
 
-        if np.sqrt(((x_back-x)**2+(y_back-y)**2))>(tol*np.sqrt(x**2+y**2)+1e-14):
+        if np.hypot(x_back-x, y_back-y) > scale:
             raise Warning("Not converging")
         return xieta0
 def Vandermonde_LP(p_order,coord):
@@ -260,7 +388,7 @@ def orthopoly1D_deriv(x,n):
         dp[i,:] = jacobi(i-1,1,1,x)*factor*(i+1)/2
     return p,dp
 
-def shapefunctions_quads(xi,eta,p_order,inv_vandermonde):
+def shapefunctions_quads(xi,eta,p_order,inv_vandermonde,quad_node_order=None):
     ''' Computes the ortogonal base of 2D polynomials of degree less 
      or equal to n at the point x=(xi,eta) in the reference quadrangle
     '''
@@ -277,7 +405,7 @@ def shapefunctions_quads(xi,eta,p_order,inv_vandermonde):
     
 
     shapefunctions = np.zeros((inv_vandermonde.shape[0]**2,3))
-    perm = permutations_quads[p_order]
+    perm = permutations_quads[p_order] if quad_node_order is None else quad_node_order
     aux = ((sf1d[0,:,0][None].T@sf1d[1,:,0][None]).T).flatten()
     auxx = ((sf1d[0,:,1][None].T@sf1d[1,:,0][None]).T).flatten()
     auxy = ((sf1d[0,:,0][None].T@sf1d[1,:,1][None]).T).flatten()
@@ -397,18 +525,13 @@ def orthopoly2D_deriv_rst(r,s,n):
 
 
 def  jacobi (n,a,b,x):
-    p = 1
-    
     if n == 0:
-        return p
+        return 1
     elif n == 1:
-
-        p = 0.5*(a - b + (2+a+b)*x)
-        return p
+        return 0.5*(a - b + (2+a+b)*x)
     else:
-        p = ((2*n + a + b-1)*((a+b)*(a-b) + x*(2*n + a + b-2)*(2*n + a + b))/(2*(n * (n+a+b) * (2*n + a + b-2)))) * jacobi(n-1, a, b, x) - \
-            ((n+a-1)*(n+b-1)*(2*n + a + b)/(n * (n+a+b) * (2*n + a + b-2)))*jacobi(n-2, a, b, x)
-        return p
+        return ((2*n + a + b-1)*((a+b)*(a-b) + x*(2*n + a + b-2)*(2*n + a + b))/(2*(n * (n+a+b) * (2*n + a + b-2)))) * jacobi(n-1, a, b, x) - \
+            ((n+a-1)*(n+b-1)*(2*n + a + b)/(n * (n+a+b) * (2*n + a + b - 2)))*jacobi(n-2, a, b, x)
 
 #some hardcoded stuff from matlab
 permutations_quads = {}
