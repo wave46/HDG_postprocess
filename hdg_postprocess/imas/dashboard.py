@@ -431,12 +431,12 @@ def notebook_figure_canvas(figure, *, toolbar_visible=True):
 
     class DashboardCanvas(Canvas):
         def handle_event(self, event):
-            # Some widget frontends omit modifiers that Matplotlib's mouse handler expects.
+            # Some widget frontends omit mouse state that Matplotlib's mouse handler expects.
             if event["type"] in (
                 "button_press", "button_release", "dblclick", "figure_enter",
                 "figure_leave", "motion_notify", "scroll",
-            ) and "modifiers" not in event:
-                event = {**event, "modifiers": []}
+            ) and ("modifiers" not in event or "buttons" not in event):
+                event = {"modifiers": [], "buttons": 0, **event}
             return super().handle_event(event)
 
     canvas = FigureManager(DashboardCanvas(figure), 0).canvas
