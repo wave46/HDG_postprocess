@@ -1,7 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.tri import Triangulation
-from matplotlib import cm
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import LogNorm, Normalize
 
@@ -115,7 +114,7 @@ def _default_levels(norm, *, n_levels, limits):
 
 
 def plot_raw_meshes(mesh, data=None, ax=None):
-    colors = cm.get_cmap("hsv", mesh.n_partitions)
+    colors = plt.get_cmap("hsv", mesh.n_partitions)
     if ax is None:
         _, ax = plt.subplots(constrained_layout=True)
     for i, (vertices, connectivity) in enumerate(zip(mesh.raw.vertices, mesh.raw.connectivity)):
